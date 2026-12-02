@@ -1,0 +1,88 @@
+export interface NotionTrackItem {
+  id: string;
+  slug: string;
+  title: string;
+  artistsLine: string;
+  genre: string;
+  bpm: number;
+  musicKey: string;
+  youtubeUrl: string;
+  notionUrl: string;
+  lyrics: string;
+  downloadedFile?: string;
+}
+
+export const INITIAL_NOTION_TRACKS: NotionTrackItem[] = [
+  {
+    id: "422690fa4bd7808e9a3fd2598da8cf77",
+    slug: "n01",
+    title: "새벽고",
+    artistsLine: "EIN",
+    genre: "Hip-Hop / Type Beat",
+    bpm: 120,
+    musicKey: "-",
+    youtubeUrl: "https://youtu.be/UOan2ewfcik",
+    notionUrl: "https://app.notion.com/p/422690fa4bd7808e9a3fd2598da8cf77",
+    lyrics: "",
+  },
+  {
+    id: "422690fa4bd7805bbb3cec24c1a409d0",
+    slug: "n02",
+    title: "파칭",
+    artistsLine: "EIN",
+    genre: "Hip-Hop / Type Beat",
+    bpm: 120,
+    musicKey: "-",
+    youtubeUrl: "https://youtu.be/2i_PUhNLYwM",
+    notionUrl: "https://app.notion.com/p/422690fa4bd7805bbb3cec24c1a409d0",
+    lyrics: "Never let it go",
+  },
+  {
+    id: "422690fa4bd780768bf1e333a4af3698",
+    slug: "n03",
+    title: "2 BOX",
+    artistsLine: "EIN",
+    genre: "Hip-Hop / Type Beat",
+    bpm: 120,
+    musicKey: "-",
+    youtubeUrl: "https://youtu.be/wZVsqEG24pg",
+    notionUrl: "https://app.notion.com/p/2-BOX-422690fa4bd780768bf1e333a4af3698",
+    lyrics: "섣불리하기엔 toxic as AS Step Girl\n2 BOXing 그 때 봤던\n그때봤던\nguess who",
+  },
+  {
+    id: "422690fa4bd7800388d7f1f41c2632f2",
+    slug: "n04",
+    title: "SONIC",
+    artistsLine: "EIN",
+    genre: "Hip-Hop / Type Beat",
+    bpm: 120,
+    musicKey: "-",
+    youtubeUrl: "https://youtu.be/fKArK2vkQkA",
+    notionUrl: "https://app.notion.com/p/SONIC-422690fa4bd7800388d7f1f41c2632f2",
+    lyrics: "공짜로 푸는게 아까운\n애니타임\nget am",
+  },
+  {
+    id: "422690fa4bd780118dd2c34b8563f033",
+    slug: "n05",
+    title: "RED 리클라이너",
+    artistsLine: "EIN",
+    genre: "Hip-Hop / Type Beat",
+    bpm: 120,
+    musicKey: "-",
+    youtubeUrl: "https://youtu.be/QK3UTcZfdi0",
+    notionUrl: "https://app.notion.com/p/RED-422690fa4bd780118dd2c34b8563f033",
+    lyrics: "legcy",
+  },
+  {
+    id: "422690fa4bd780578c0bd041449d0dfa",
+    slug: "n06",
+    title: "DREAM?",
+    artistsLine: "EIN",
+    genre: "Hip-Hop / Type Beat",
+    bpm: 120,
+    musicKey: "-",
+    youtubeUrl: "https://youtu.be/SwMMOSbEgBU",
+    notionUrl: "https://app.notion.com/p/DREAM-422690fa4bd780578c0bd041449d0dfa",
+    lyrics: "",
+  },
+];

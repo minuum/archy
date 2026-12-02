@@ -1,0 +1,7 @@
+node_modules
+.next
+.git
+.env*
+.DS_Store
+firebase-service-account.json
+*firebase-adminsdk*.json
