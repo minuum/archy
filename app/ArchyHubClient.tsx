@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -11,6 +11,7 @@ import {
   Plus,
   Sparkles,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { INITIAL_NOTION_TRACKS, type NotionTrackItem } from "@/lib/notionTracksData";
 import { ORIGINAL_CEREMONY_TRACKS } from "@/lib/originalCeremonyData";
@@ -61,6 +62,7 @@ export default function ArchyHubClient() {
   const [quickUrl, setQuickUrl] = useState("");
   const [quickTitle, setQuickTitle] = useState("");
   const [quickArtists, setQuickArtists] = useState("");
+  const hubFileInputRef = useRef<HTMLInputElement | null>(null);
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickMsg, setQuickMsg] = useState<string | null>(null);
   const [quickErr, setQuickErr] = useState<string | null>(null);
@@ -153,6 +155,113 @@ export default function ArchyHubClient() {
     if (id === "next-ep") return;
     saveEps(eps.filter((ep) => ep.id !== id));
     if (targetEpId === id) setTargetEpId("next-ep");
+  };
+
+  const handleQuickFileUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setQuickBusy(true);
+    setQuickMsg(null);
+    setQuickErr(null);
+
+    try {
+      const storageKey = getEpTracksKey(targetEpId);
+      let existing: NotionTrackItem[] = [];
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (raw) {
+          const parsed = JSON.parse(raw) as NotionTrackItem[];
+          if (Array.isArray(parsed)) existing = parsed;
+        } else if (targetEpId === "next-ep") {
+          existing = INITIAL_NOTION_TRACKS;
+        }
+      } catch {
+        existing = targetEpId === "next-ep" ? INITIAL_NOTION_TRACKS : [];
+      }
+
+      const added: NotionTrackItem[] = [];
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const customTitle =
+          files.length === 1 && quickTitle.trim() ? quickTitle.trim() : "";
+        const fd = new FormData();
+        fd.append("file", file);
+        if (customTitle) fd.append("title", customTitle);
+
+        const res = await fetch("/api/original-ceremony/upload", {
+          method: "POST",
+          body: fd,
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          filename?: string;
+          title?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.ok || !data.filename) {
+          throw new Error(data.error || "파일 업로드 실패");
+        }
+
+        const nextNum = existing.length + added.length + 1;
+        let musicKey = "-";
+        let bpm = 120;
+        try {
+          const anRes = await fetch("/api/original-ceremony/analyze", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ file: data.filename }),
+          });
+          const anData = (await anRes.json()) as {
+            ok?: boolean;
+            musicKey?: string;
+            camelot?: string;
+            bpm?: number;
+          };
+          if (anRes.ok && anData.ok) {
+            musicKey =
+              anData.musicKey && anData.camelot && anData.camelot !== "-"
+                ? `${anData.musicKey} (${anData.camelot})`
+                : anData.musicKey || "-";
+            if (anData.bpm) bpm = anData.bpm;
+          }
+        } catch {
+          // ignore analysis failure
+        }
+
+        added.push({
+          id: `upload-${Date.now()}-${i}`,
+          slug: `n${String(nextNum).padStart(2, "0")}`,
+          title:
+            data.title ||
+            customTitle ||
+            file.name.replace(/\.[^.]+$/, "") ||
+            `Track ${nextNum}`,
+          artistsLine: quickArtists.trim() || "EIN",
+          genre: "Hip-Hop / Type Beat",
+          bpm,
+          musicKey,
+          youtubeUrl: "",
+          audioUrl: "",
+          notionUrl: "",
+          lyrics: "",
+          downloadedFile: data.filename,
+        });
+      }
+
+      const updated = [...existing, ...added];
+      localStorage.setItem(storageKey, JSON.stringify(updated));
+      setTrackCounts((prev) => ({ ...prev, [targetEpId]: updated.length }));
+      const epName = eps.find((e) => e.id === targetEpId)?.title || "EP";
+      setQuickMsg(
+        `"${added.map((t) => t.title).join(", ")}" → [${epName}] 업로드 & 저장 완료!`
+      );
+      setQuickTitle("");
+      setQuickArtists("");
+    } catch (err) {
+      setQuickErr(err instanceof Error ? err.message : "업로드 실패");
+    } finally {
+      setQuickBusy(false);
+      if (hubFileInputRef.current) hubFileInputRef.current.value = "";
+    }
   };
 
   const handleQuickAdd = async () => {
@@ -411,6 +520,23 @@ export default function ArchyHubClient() {
                 <Plus className="h-4 w-4" />
               )}
               추가 &amp; 저장
+            </button>
+            <input
+              ref={hubFileInputRef}
+              type="file"
+              accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg"
+              multiple
+              className="hidden"
+              onChange={(e) => void handleQuickFileUpload(e.target.files)}
+            />
+            <button
+              type="button"
+              disabled={quickBusy}
+              onClick={() => hubFileInputRef.current?.click()}
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-white/15 bg-[#242424] px-5 text-sm font-bold text-white transition hover:border-[#1DB954] hover:text-[#1DB954] disabled:opacity-40"
+            >
+              <Upload className="h-4 w-4" />
+              폰 파일 업로드
             </button>
           </div>
 

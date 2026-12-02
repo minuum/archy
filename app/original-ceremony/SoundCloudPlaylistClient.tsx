@@ -23,6 +23,7 @@ import {
   SkipBack,
   SkipForward,
   Trash2,
+  Upload,
   Volume2,
   X,
   Youtube,
@@ -68,7 +69,9 @@ export default function SoundCloudPlaylistClient({
 }: SoundCloudPlaylistClientProps = {}) {
   const uid = useId();
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastLoadedSrcRef = useRef<string>("");
+  const [uploadingFiles, setUploadingFiles] = useState(false);
   const storageKey =
     epId && epId !== "next-ep" ? `archy_ep_tracks_${epId}` : NOTION_STORAGE_KEY;
   const seedDefaultTracks = !epId || epId === "next-ep";
@@ -627,6 +630,71 @@ export default function SoundCloudPlaylistClient({
       );
     } finally {
       setAnalyzingIds((prev) => ({ ...prev, [track.id]: false }));
+    }
+  };
+
+  const handleUploadAudioFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploadingFiles(true);
+    setImportError(null);
+
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const customTitle =
+          files.length === 1 && importTitle.trim() ? importTitle.trim() : "";
+        const displayTitle =
+          customTitle || file.name.replace(/\.[^.]+$/, "") || `Track ${notionTracks.length + i + 1}`;
+        setYtStatusMsg(`"${displayTitle}" 업로드 & 320kbps MP3 변환 중...`);
+
+        const fd = new FormData();
+        fd.append("file", file);
+        if (customTitle) fd.append("title", customTitle);
+
+        const res = await fetch("/api/original-ceremony/upload", {
+          method: "POST",
+          body: fd,
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          filename?: string;
+          title?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.ok || !data.filename) {
+          throw new Error(data.error || "업로드 실패");
+        }
+
+        const newTrack: NotionTrackItem = {
+          id: `upload-${Date.now()}-${i}`,
+          slug: `n${String(notionTracks.length + i + 1).padStart(2, "0")}`,
+          title: data.title || displayTitle,
+          artistsLine: importArtists.trim() || "EIN",
+          genre: "Hip-Hop / Type Beat",
+          bpm: 120,
+          musicKey: "-",
+          youtubeUrl: "",
+          audioUrl: "",
+          notionUrl: "",
+          lyrics: "",
+          downloadedFile: data.filename,
+        };
+
+        setDownloadedFiles((prev) =>
+          prev.includes(data.filename!) ? prev : [...prev, data.filename!]
+        );
+        setNotionTracks((prev) => [...prev, newTrack]);
+        setNotionOpenIdx(notionTracks.length + i);
+        setYtStatusMsg(`"${newTrack.title}" 업로드 완료! 키/BPM 분석 중...`);
+        void handleAnalyzeNotionTrack(newTrack, data.filename);
+      }
+      setImportTitle("");
+      setImportArtists("");
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : "파일 업로드 실패");
+    } finally {
+      setUploadingFiles(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
 
@@ -1252,10 +1320,31 @@ export default function SoundCloudPlaylistClient({
                   type="button"
                   disabled={importing || !importUrl.trim()}
                   onClick={handleImportLink}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 px-4 py-2 text-xs font-bold text-white hover:border-[#1DB954] hover:bg-[#1DB954] disabled:opacity-40"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 px-4 py-2 text-xs font-bold text-white hover:border-[#1DB954] hover:bg-[#1DB954] hover:text-black disabled:opacity-40"
                 >
                   {importing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   추가 &amp; 저장
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => void handleUploadAudioFiles(e.target.files)}
+                />
+                <button
+                  type="button"
+                  disabled={uploadingFiles}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-[#1DB954] px-4 py-2 text-xs font-bold text-black hover:bg-[#1ed760] disabled:opacity-40"
+                >
+                  {uploadingFiles ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5" />
+                  )}
+                  폰 파일 업로드
                 </button>
               </div>
 
