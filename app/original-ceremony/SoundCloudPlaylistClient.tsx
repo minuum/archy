@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  Activity,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
@@ -103,6 +104,7 @@ export default function SoundCloudPlaylistClient({
   const [notionOpenIdx, setNotionOpenIdx] = useState<number | null>(0);
   const [downloadedFiles, setDownloadedFiles] = useState<string[]>([]);
   const [downloadingIds, setDownloadingIds] = useState<Record<string, boolean>>({});
+  const [analyzingIds, setAnalyzingIds] = useState<Record<string, boolean>>({});
   const [ytStatusMsg, setYtStatusMsg] = useState<string | null>(null);
   const [canExtract, setCanExtract] = useState(true);
   const [abLoops, setAbLoops] = useState<Record<string, AbLoopSetting>>({});
@@ -557,12 +559,74 @@ export default function SoundCloudPlaylistClient({
         )
       );
       setYtStatusMsg(`"${track.title}" 320kbps MP3 저장 완료! (${data.filename})`);
+      void handleAnalyzeNotionTrack(track, data.filename);
     } catch (err) {
       setYtStatusMsg(
         `오류 (${track.title}): ${err instanceof Error ? err.message : "추출 실패"}`
       );
     } finally {
       setDownloadingIds((prev) => ({ ...prev, [track.id]: false }));
+    }
+  };
+
+  const handleAnalyzeNotionTrack = async (
+    track: NotionTrackItem,
+    fileOverride?: string
+  ) => {
+    const file = fileOverride || getMatchedDownloadedFile(track);
+    if (!file) return;
+    setAnalyzingIds((prev) => ({ ...prev, [track.id]: true }));
+    setYtStatusMsg(`"${track.title}" 키 / BPM 분석 중...`);
+    try {
+      const res = await fetch("/api/original-ceremony/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ file }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        musicKey?: string;
+        camelot?: string;
+        bpm?: number;
+        confidence?: number;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "분석 실패");
+      }
+      const formattedKey =
+        data.musicKey && data.camelot && data.camelot !== "-"
+          ? `${data.musicKey} (${data.camelot})`
+          : data.musicKey || track.musicKey;
+      setNotionTracks((prev) =>
+        prev.map((item) =>
+          item.id === track.id
+            ? {
+                ...item,
+                musicKey: formattedKey,
+                bpm: data.bpm || item.bpm,
+              }
+            : item
+        )
+      );
+      setYtStatusMsg(
+        `"${track.title}" 분석 완료 → ${formattedKey} · ${data.bpm} BPM (신뢰도 ${data.confidence ?? 0}%)`
+      );
+    } catch (err) {
+      setYtStatusMsg(
+        `분석 오류 (${track.title}): ${err instanceof Error ? err.message : "실패"}`
+      );
+    } finally {
+      setAnalyzingIds((prev) => ({ ...prev, [track.id]: false }));
+    }
+  };
+
+  const handleBatchAnalyzeAll = async () => {
+    for (const track of notionTracks) {
+      const file = getMatchedDownloadedFile(track);
+      if (file) {
+        await handleAnalyzeNotionTrack(track, file);
+      }
     }
   };
 
@@ -1124,6 +1188,15 @@ export default function SoundCloudPlaylistClient({
                   </button>
                   <button
                     type="button"
+                    onClick={handleBatchAnalyzeAll}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#1DB954] hover:text-white"
+                    title="저장된 MP3의 키(Key)와 BPM을 한 번에 측정"
+                  >
+                    <Activity className="h-3.5 w-3.5 text-[#1DB954]" />
+                    전체 키/BPM 측정
+                  </button>
+                  <button
+                    type="button"
                     onClick={addBlankNotionTrack}
                     className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#1DB954]"
                   >
@@ -1331,15 +1404,31 @@ export default function SoundCloudPlaylistClient({
                         </button>
 
                         {matchedFile && (
-                          <a
-                            href={`/api/original-ceremony/youtube?file=${encodeURIComponent(
-                              matchedFile
-                            )}&download=1`}
-                            className="rounded-md border border-emerald-700/60 bg-emerald-900/30 p-1.5 text-emerald-300 hover:bg-emerald-700 hover:text-white"
-                            title="추출된 320kbps MP3 다운로드"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                          </a>
+                          <>
+                            <button
+                              type="button"
+                              disabled={!!analyzingIds[track.id]}
+                              onClick={() => handleAnalyzeNotionTrack(track, matchedFile)}
+                              className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800 px-2 py-1.5 text-[11px] font-bold text-zinc-200 hover:border-[#1DB954] hover:text-[#1DB954] disabled:opacity-40"
+                              title="오디오 키(Key) & BPM 측정"
+                            >
+                              {analyzingIds[track.id] ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Activity className="h-3.5 w-3.5 text-[#1DB954]" />
+                              )}
+                              <span className="hidden sm:inline">키/BPM</span>
+                            </button>
+                            <a
+                              href={`/api/original-ceremony/youtube?file=${encodeURIComponent(
+                                matchedFile
+                              )}&download=1`}
+                              className="rounded-md border border-emerald-700/60 bg-emerald-900/30 p-1.5 text-emerald-300 hover:bg-emerald-700 hover:text-white"
+                              title="추출된 320kbps MP3 다운로드"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                            </a>
+                          </>
                         )}
                       </div>
                     </div>
