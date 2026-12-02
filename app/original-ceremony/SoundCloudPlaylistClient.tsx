@@ -61,6 +61,12 @@ export default function SoundCloudPlaylistClient({
     epId && epId !== "next-ep" ? `archy_ep_tracks_${epId}` : NOTION_STORAGE_KEY;
   const seedDefaultTracks = !epId || epId === "next-ep";
 
+  const isEpMode = Boolean(epId);
+  const [resolvedEpTitle, setResolvedEpTitle] = useState<string>(epTitle || "EP Workspace");
+  const [resolvedEpSubtitle, setResolvedEpSubtitle] = useState<string>(
+    "노션 · 유튜브 320k · 오디오 파일 세팅 워크스페이스"
+  );
+
   const [activeTab, setActiveTab] = useState<"ceremony" | "notion">(initialTab);
 
   // Ceremony 7 tracks state
@@ -103,6 +109,22 @@ export default function SoundCloudPlaylistClient({
 
   // Load saved Notion tracks from localStorage + scan already downloaded YT MP3s
   useEffect(() => {
+    try {
+      const epsRaw = localStorage.getItem("archy_eps_v1");
+      if (epsRaw && epId) {
+        const epsList = JSON.parse(epsRaw) as Array<{
+          id: string;
+          title?: string;
+          subtitle?: string;
+        }>;
+        const found = epsList.find((e) => e.id === epId);
+        if (found?.title) setResolvedEpTitle(found.title);
+        if (found?.subtitle) setResolvedEpSubtitle(found.subtitle);
+      }
+    } catch {
+      // ignore
+    }
+
     try {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
@@ -459,8 +481,41 @@ export default function SoundCloudPlaylistClient({
     <div className="min-h-screen bg-[#111113] text-zinc-100 pb-28">
       <audio ref={audioRef} preload="metadata" />
 
-      {/* Top SoundCloud-style Hero Banner */}
-      <header className="relative overflow-hidden border-b border-zinc-800 bg-gradient-to-br from-[#2a1810] via-[#18181b] to-[#111113]">
+      {/* Top Header: Clean EP Studio Header OR Original Ceremony Hero */}
+      {isEpMode ? (
+        <header className="border-b border-zinc-800 bg-gradient-to-b from-[#1d1410] to-[#111113]">
+          <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {showBackToHub && (
+                    <Link
+                      href="/"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700/80 bg-zinc-900/80 px-3 py-1 text-xs font-medium text-zinc-300 transition hover:border-[#ff5500] hover:text-white"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      archy 메인 허브
+                    </Link>
+                  )}
+                  <span className="rounded bg-[#ff5500]/20 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#ff6a1a]">
+                    EP Workspace
+                  </span>
+                  <span className="font-mono text-xs text-zinc-400">
+                    {notionTracks.length} Tracks
+                  </span>
+                </div>
+                <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                  {resolvedEpTitle}
+                </h1>
+                <p className="text-xs text-zinc-400 sm:text-sm">
+                  {resolvedEpSubtitle}
+                </p>
+              </div>
+            </div>
+          </div>
+        </header>
+      ) : (
+        <header className="relative overflow-hidden border-b border-zinc-800 bg-gradient-to-br from-[#2a1810] via-[#18181b] to-[#111113]">
         <div className="mx-auto max-w-5xl px-6 py-8">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
             {/* Cover Art */}
@@ -624,6 +679,7 @@ export default function SoundCloudPlaylistClient({
           )}
         </div>
       </header>
+      )}
 
       {/* Main Content */}
       <main className="mx-auto max-w-5xl px-6 py-8">
