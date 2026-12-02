@@ -46,6 +46,7 @@ export async function GET(
           "Accept-Ranges": "bytes",
           "Content-Length": String(chunkSize),
           "Content-Type": "audio/mpeg",
+          "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
         },
       });
     }
@@ -56,6 +57,9 @@ export async function GET(
     "Content-Type": "audio/mpeg",
     "Content-Length": String(fileSize),
     "Accept-Ranges": "bytes",
+    "Cache-Control": isDownload
+      ? "no-store"
+      : "public, max-age=86400, stale-while-revalidate=604800",
   };
   if (isDownload) {
     headers["Content-Disposition"] = `attachment; filename*=UTF-8''${downloadName}`;

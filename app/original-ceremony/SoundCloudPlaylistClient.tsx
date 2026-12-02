@@ -430,13 +430,32 @@ export default function SoundCloudPlaylistClient({
     if (lastLoadedSrcRef.current !== playingAudio.src) {
       lastLoadedSrcRef.current = playingAudio.src;
       audio.src = playingAudio.src;
-      audio.load();
     }
     audio.playbackRate = playbackRate;
     if (isPlaying) {
       void audio.play().catch(() => setIsPlaying(false));
     } else {
       audio.pause();
+    }
+
+    // Pre-warm next track's initial bytes into browser/edge cache for instant skipping
+    let nextSrc: string | null = null;
+    if (playingAudio.source === "notion") {
+      const playable = getPlayableNotionIndices();
+      if (playable.length > 1) {
+        const curPos = playable.indexOf(playingAudio.index);
+        const nextIdx = playable[(curPos + 1) % playable.length];
+        const nextFile = getMatchedDownloadedFile(notionTracks[nextIdx]);
+        if (nextFile) {
+          nextSrc = `/api/original-ceremony/youtube?file=${encodeURIComponent(nextFile)}`;
+        }
+      }
+    } else if (ORIGINAL_CEREMONY_TRACKS.length > 1) {
+      const nextIdx = (playingAudio.index + 1) % ORIGINAL_CEREMONY_TRACKS.length;
+      nextSrc = `/api/original-ceremony/audio/${ORIGINAL_CEREMONY_TRACKS[nextIdx].slug}`;
+    }
+    if (nextSrc) {
+      void fetch(nextSrc, { headers: { Range: "bytes=0-262143" } }).catch(() => {});
     }
   }, [playingAudio, isPlaying, playbackRate]);
 

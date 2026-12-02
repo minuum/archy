@@ -235,6 +235,7 @@ export async function GET(req: NextRequest) {
             "Accept-Ranges": "bytes",
             "Content-Length": String(chunkSize),
             "Content-Type": "audio/mpeg",
+            "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
           },
         });
       }
@@ -245,6 +246,9 @@ export async function GET(req: NextRequest) {
       "Content-Type": "audio/mpeg",
       "Content-Length": String(fileSize),
       "Accept-Ranges": "bytes",
+      "Cache-Control": isDownload
+        ? "no-store"
+        : "public, max-age=86400, stale-while-revalidate=604800",
     };
     if (isDownload) {
       headers["Content-Disposition"] =
@@ -256,11 +260,10 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  // 2) Fallback: stream from Firebase Storage
+  // 2) Fallback: stream from Firebase Storage (single metadata lookup)
   if (bucket) {
-    const remoteFile = bucket.file(`${STORAGE_PREFIX}${safeFile}`);
-    const [exists] = await remoteFile.exists();
-    if (exists) {
+    try {
+      const remoteFile = bucket.file(`${STORAGE_PREFIX}${safeFile}`);
       const [meta] = await remoteFile.getMetadata();
       const fileSize = Number(meta.size || 0);
 
@@ -278,6 +281,7 @@ export async function GET(req: NextRequest) {
               "Accept-Ranges": "bytes",
               "Content-Length": String(chunkSize),
               "Content-Type": "audio/mpeg",
+              "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
             },
           });
         }
@@ -287,6 +291,9 @@ export async function GET(req: NextRequest) {
       const headers: Record<string, string> = {
         "Content-Type": "audio/mpeg",
         "Accept-Ranges": "bytes",
+        "Cache-Control": isDownload
+          ? "no-store"
+          : "public, max-age=86400, stale-while-revalidate=604800",
       };
       if (fileSize > 0) headers["Content-Length"] = String(fileSize);
       if (isDownload) {
@@ -297,6 +304,8 @@ export async function GET(req: NextRequest) {
         status: 200,
         headers,
       });
+    } catch {
+      // file does not exist in Firebase Storage
     }
   }
 
