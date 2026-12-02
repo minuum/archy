@@ -483,9 +483,25 @@ export default function SoundCloudPlaylistClient({
 
       {/* Top Header: Clean EP Studio Header OR Original Ceremony Hero */}
       {isEpMode ? (
-        <header className="border-b border-zinc-800 bg-gradient-to-b from-[#1d1410] to-[#111113]">
+        <header className="relative overflow-hidden border-b border-zinc-800 bg-gradient-to-br from-[#231512] via-[#151518] to-[#0d0d0f]">
           <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+              <div className="relative h-32 w-32 shrink-0 overflow-hidden rounded-xl border border-zinc-700/80 bg-zinc-900 shadow-2xl sm:h-36 sm:w-36">
+                <img
+                  src="/covers/next-ep-cover.jpg"
+                  alt={resolvedEpTitle}
+                  className="h-full w-full object-cover"
+                />
+                <a
+                  href="/covers/next-ep-cover.jpg"
+                  download={`${resolvedEpTitle.replace(/[\\/:*?"<>|]/g, "_")}_cover.jpg`}
+                  className="absolute bottom-2 right-2 rounded-md bg-black/75 p-1.5 text-zinc-200 backdrop-blur transition hover:bg-[#ff5500] hover:text-white"
+                  title="임시 앨범 커버 다운로드"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                </a>
+              </div>
+
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   {showBackToHub && (

@@ -440,10 +440,12 @@ export default function ArchyHubClient() {
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#ff5500]/15 text-[#ff6a1a]">
-                          <Youtube className="h-5 w-5" />
-                        </span>
+                      <div className="flex items-center gap-3">
+                        <img
+                          src="/covers/next-ep-cover.jpg"
+                          alt={ep.title}
+                          className="h-12 w-12 shrink-0 rounded-lg border border-zinc-700/80 object-cover shadow"
+                        />
                         <div>
                           <h3 className="font-bold text-white">{ep.title}</h3>
                           <p className="text-xs text-zinc-400">{ep.subtitle}</p>
