@@ -25,6 +25,7 @@ export const INITIAL_NOTION_TRACKS: NotionTrackItem[] = [
     youtubeUrl: "https://youtu.be/UOan2ewfcik",
     notionUrl: "https://app.notion.com/p/422690fa4bd7808e9a3fd2598da8cf77",
     lyrics: "",
+    downloadedFile: "새벽고.mp3",
   },
   {
     id: "422690fa4bd7805bbb3cec24c1a409d0",
@@ -37,6 +38,7 @@ export const INITIAL_NOTION_TRACKS: NotionTrackItem[] = [
     youtubeUrl: "https://youtu.be/2i_PUhNLYwM",
     notionUrl: "https://app.notion.com/p/422690fa4bd7805bbb3cec24c1a409d0",
     lyrics: "Never let it go",
+    downloadedFile: "파칭.mp3",
   },
   {
     id: "422690fa4bd780768bf1e333a4af3698",
@@ -49,6 +51,7 @@ export const INITIAL_NOTION_TRACKS: NotionTrackItem[] = [
     youtubeUrl: "https://youtu.be/wZVsqEG24pg",
     notionUrl: "https://app.notion.com/p/2-BOX-422690fa4bd780768bf1e333a4af3698",
     lyrics: "섣불리하기엔 toxic as AS Step Girl\n2 BOXing 그 때 봤던\n그때봤던\nguess who",
+    downloadedFile: "2 BOX.mp3",
   },
   {
     id: "422690fa4bd7800388d7f1f41c2632f2",
@@ -61,6 +64,7 @@ export const INITIAL_NOTION_TRACKS: NotionTrackItem[] = [
     youtubeUrl: "https://youtu.be/fKArK2vkQkA",
     notionUrl: "https://app.notion.com/p/SONIC-422690fa4bd7800388d7f1f41c2632f2",
     lyrics: "공짜로 푸는게 아까운\n애니타임\nget am",
+    downloadedFile: "SONIC.mp3",
   },
   {
     id: "422690fa4bd780118dd2c34b8563f033",
@@ -73,6 +77,7 @@ export const INITIAL_NOTION_TRACKS: NotionTrackItem[] = [
     youtubeUrl: "https://youtu.be/QK3UTcZfdi0",
     notionUrl: "https://app.notion.com/p/RED-422690fa4bd780118dd2c34b8563f033",
     lyrics: "legcy",
+    downloadedFile: "RED 리클라이너.mp3",
   },
   {
     id: "422690fa4bd780578c0bd041449d0dfa",
@@ -85,6 +90,7 @@ export const INITIAL_NOTION_TRACKS: NotionTrackItem[] = [
     youtubeUrl: "https://youtu.be/SwMMOSbEgBU",
     notionUrl: "https://app.notion.com/p/DREAM-422690fa4bd780578c0bd041449d0dfa",
     lyrics: "",
+    downloadedFile: "DREAM_.mp3",
   },
   {
     id: "3b1690fa4bd78034bc5be2060c4f11ad",

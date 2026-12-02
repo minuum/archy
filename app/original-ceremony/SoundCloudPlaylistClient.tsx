@@ -148,7 +148,16 @@ export default function SoundCloudPlaylistClient({
       if (saved) {
         const parsed = JSON.parse(saved) as NotionTrackItem[];
         if (Array.isArray(parsed) && (parsed.length > 0 || !seedDefaultTracks)) {
-          setNotionTracks(parsed);
+          const initialFileById = new Map(
+            INITIAL_NOTION_TRACKS.map((t) => [t.id, t.downloadedFile])
+          );
+          setNotionTracks(
+            parsed.map((t) =>
+              t.downloadedFile
+                ? t
+                : { ...t, downloadedFile: initialFileById.get(t.id) }
+            )
+          );
         }
       }
     } catch {
