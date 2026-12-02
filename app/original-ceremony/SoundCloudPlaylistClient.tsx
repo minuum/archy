@@ -66,6 +66,7 @@ export default function SoundCloudPlaylistClient({
 }: SoundCloudPlaylistClientProps = {}) {
   const uid = useId();
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const lastLoadedSrcRef = useRef<string>("");
   const storageKey =
     epId && epId !== "next-ep" ? `archy_ep_tracks_${epId}` : NOTION_STORAGE_KEY;
   const seedDefaultTracks = !epId || epId === "next-ep";
@@ -309,42 +310,94 @@ export default function SoundCloudPlaylistClient({
     };
   });
 
+  const playNextRef = useRef<() => void>(() => {});
+  const playPrevRef = useRef<() => void>(() => {});
+  playNextRef.current = playNextTrack;
+  playPrevRef.current = playPrevTrack;
+
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
     if (!playingAudio) return;
 
-    const coverSrc = isEpMode
+    const coverPath = isEpMode
       ? "/covers/next-ep-cover.jpg"
       : "/api/original-ceremony/cover?variant=album";
+    const coverAbs = new URL(coverPath, window.location.origin).href;
 
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: playingAudio.title,
         artist: playingAudio.artistsLine,
         album: isEpMode ? resolvedEpTitle : ORIGINAL_CEREMONY_PLAYLIST.title,
-        artwork: [{ src: coverSrc, sizes: "512x512", type: "image/jpeg" }],
+        artwork: [
+          { src: coverAbs, sizes: "512x512", type: "image/jpeg" },
+          { src: coverAbs, sizes: "256x256", type: "image/jpeg" },
+        ],
       });
       navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
+    } catch {
+      // ignore metadata error
+    }
 
-      navigator.mediaSession.setActionHandler("play", () => setIsPlaying(true));
-      navigator.mediaSession.setActionHandler("pause", () => setIsPlaying(false));
-      navigator.mediaSession.setActionHandler("previoustrack", () => playPrevTrack());
-      navigator.mediaSession.setActionHandler("nexttrack", () => playNextTrack());
-      navigator.mediaSession.setActionHandler("seekto", (details) => {
-        if (typeof details.seekTime === "number" && audioRef.current) {
-          audioRef.current.currentTime = details.seekTime;
-          setCurrentTime(details.seekTime);
-        }
+    const safeHandle = (
+      action: MediaSessionAction,
+      handler: MediaSessionActionHandler
+    ) => {
+      try {
+        navigator.mediaSession.setActionHandler(action, handler);
+      } catch {
+        // ignore unsupported action
+      }
+    };
+
+    safeHandle("play", () => setIsPlaying(true));
+    safeHandle("pause", () => setIsPlaying(false));
+    safeHandle("previoustrack", () => playPrevRef.current());
+    safeHandle("nexttrack", () => playNextRef.current());
+    safeHandle("seekbackward", (details) => {
+      if (!audioRef.current) return;
+      const offset = details.seekOffset || 10;
+      const next = Math.max(0, audioRef.current.currentTime - offset);
+      audioRef.current.currentTime = next;
+      setCurrentTime(next);
+    });
+    safeHandle("seekforward", (details) => {
+      if (!audioRef.current) return;
+      const offset = details.seekOffset || 10;
+      const next = Math.min(
+        audioRef.current.duration || playingAudio.fallbackDur,
+        audioRef.current.currentTime + offset
+      );
+      audioRef.current.currentTime = next;
+      setCurrentTime(next);
+    });
+    safeHandle("seekto", (details) => {
+      if (typeof details.seekTime === "number" && audioRef.current) {
+        audioRef.current.currentTime = details.seekTime;
+        setCurrentTime(details.seekTime);
+      }
+    });
+  }, [playingAudio, isPlaying, isEpMode, resolvedEpTitle]);
+
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+    if (!playingAudio || !duration || !Number.isFinite(duration)) return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration,
+        playbackRate: 1,
+        position: Math.min(currentTime, duration),
       });
     } catch {
-      // ignore unsupported MediaSession handlers
+      // ignore
     }
-  });
+  }, [playingAudio, duration, currentTime]);
 
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !playingAudio) return;
-    if (!audio.src.endsWith(playingAudio.src)) {
+    if (lastLoadedSrcRef.current !== playingAudio.src) {
+      lastLoadedSrcRef.current = playingAudio.src;
       audio.src = playingAudio.src;
       audio.load();
     }
@@ -746,10 +799,14 @@ export default function SoundCloudPlaylistClient({
                   <button
                     type="button"
                     onClick={() => {
+                      if (playingAudio?.source === "notion") {
+                        setIsPlaying((p) => !p);
+                        return;
+                      }
                       const firstPlayable = notionTracks.findIndex((t) =>
                         Boolean(getMatchedDownloadedFile(t))
                       );
-                      if (firstPlayable >= 0) togglePlayNotion(firstPlayable);
+                      if (firstPlayable >= 0) playTrackByIndex("notion", firstPlayable);
                     }}
                     aria-label={isPlaying ? "일시정지" : "재생"}
                     className="flex h-12 w-12 items-center justify-center rounded-full bg-[#1DB954] text-black shadow-xl transition hover:scale-105 hover:bg-[#1ed760]"
