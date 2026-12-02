@@ -54,6 +54,18 @@ function formatTime(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+async function safeReadJson<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  if (!text.trim()) {
+    throw new Error(`서버 응답이 비어 있습니다 (HTTP ${res.status})`);
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`서버 응답 파싱 오류 (HTTP ${res.status})`);
+  }
+}
+
 export interface SoundCloudPlaylistClientProps {
   epId?: string;
   epTitle?: string;
@@ -554,11 +566,11 @@ export default function SoundCloudPlaylistClient({
           title: track.title,
         }),
       });
-      const data = (await res.json()) as {
+      const data = await safeReadJson<{
         ok?: boolean;
         filename?: string;
         error?: string;
-      };
+      }>(res);
       if (!res.ok || !data.ok || !data.filename) {
         throw new Error(data.error || "다운로드 실패");
       }
@@ -595,14 +607,14 @@ export default function SoundCloudPlaylistClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ file }),
       });
-      const data = (await res.json()) as {
+      const data = await safeReadJson<{
         ok?: boolean;
         musicKey?: string;
         camelot?: string;
         bpm?: number;
         confidence?: number;
         error?: string;
-      };
+      }>(res);
       if (!res.ok || !data.ok) {
         throw new Error(data.error || "분석 실패");
       }
@@ -655,12 +667,12 @@ export default function SoundCloudPlaylistClient({
           method: "POST",
           body: fd,
         });
-        const data = (await res.json()) as {
+        const data = await safeReadJson<{
           ok?: boolean;
           filename?: string;
           title?: string;
           error?: string;
-        };
+        }>(res);
         if (!res.ok || !data.ok || !data.filename) {
           throw new Error(data.error || "업로드 실패");
         }
@@ -829,7 +841,7 @@ export default function SoundCloudPlaylistClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: val }),
       });
-      const data = (await res.json()) as {
+      const data = await safeReadJson<{
         pageTitle?: string;
         tracks?: Array<{
           title: string;
@@ -843,7 +855,7 @@ export default function SoundCloudPlaylistClient({
         }>;
         rawLines?: string[];
         error?: string;
-      };
+      }>(res);
       if (!res.ok) {
         throw new Error(data.error || "노션 페이지를 불러오지 못했습니다.");
       }

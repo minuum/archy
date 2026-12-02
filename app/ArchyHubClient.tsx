@@ -43,6 +43,18 @@ function getEpTracksKey(epId: string): string {
   return epId === "next-ep" ? NEXT_EP_TRACKS_KEY : `archy_ep_tracks_${epId}`;
 }
 
+async function safeReadJson<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  if (!text.trim()) {
+    throw new Error(`서버 응답이 비어 있습니다 (HTTP ${res.status})`);
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`서버 응답 파싱 오류 (HTTP ${res.status})`);
+  }
+}
+
 export default function ArchyHubClient() {
   const [eps, setEps] = useState<ArchyEpProject[]>(DEFAULT_EPS);
   const [trackCounts, setTrackCounts] = useState<Record<string, number>>({
@@ -319,7 +331,7 @@ export default function ArchyHubClient() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ url }),
         });
-        const data = (await res.json()) as {
+        const data = await safeReadJson<{
           pageTitle?: string;
           tracks?: Array<{
             title: string;
@@ -332,7 +344,7 @@ export default function ArchyHubClient() {
             audioUrl?: string;
           }>;
           error?: string;
-        };
+        }>(res);
         if (!res.ok) {
           throw new Error(data.error || "노션 페이지를 불러오지 못했습니다.");
         }
@@ -356,17 +368,30 @@ export default function ArchyHubClient() {
         throw new Error("추가할 트랙을 찾지 못했습니다.");
       }
 
+      let audioWarning = "";
       for (const t of newTracks) {
         const mediaUrl = t.youtubeUrl || t.audioUrl;
         if (mediaUrl && (canExtract || t.audioUrl)) {
-          const exRes = await fetch("/api/original-ceremony/youtube", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ url: mediaUrl, title: t.title }),
-          });
-          const exData = (await exRes.json()) as { ok?: boolean; filename?: string };
-          if (exRes.ok && exData.ok && exData.filename) {
-            t.downloadedFile = exData.filename;
+          try {
+            const exRes = await fetch("/api/original-ceremony/youtube", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ url: mediaUrl, title: t.title }),
+            });
+            const exData = await safeReadJson<{
+              ok?: boolean;
+              filename?: string;
+              error?: string;
+            }>(exRes);
+            if (exRes.ok && exData.ok && exData.filename) {
+              t.downloadedFile = exData.filename;
+            } else if (exData.error) {
+              audioWarning = ` (음원 저장 대기: ${exData.error})`;
+            }
+          } catch (exErr) {
+            audioWarning = ` (음원 저장 실패: ${
+              exErr instanceof Error ? exErr.message : "오류"
+            })`;
           }
         }
       }
@@ -376,7 +401,7 @@ export default function ArchyHubClient() {
       setTrackCounts((prev) => ({ ...prev, [targetEpId]: updated.length }));
       const epName = eps.find((e) => e.id === targetEpId)?.title || "EP";
       setQuickMsg(
-        `"${newTracks.map((t) => t.title).join(", ")}" → [${epName}] 추가 & 저장 완료!`
+        `"${newTracks.map((t) => t.title).join(", ")}" → [${epName}] 추가 완료!${audioWarning}`
       );
       setQuickUrl("");
       setQuickTitle("");
