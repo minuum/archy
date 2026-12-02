@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   ArrowUp,
   ChevronDown,
+  ChevronUp,
   Download,
   ExternalLink,
   Image as ImageIcon,
@@ -105,6 +106,10 @@ export default function SoundCloudPlaylistClient({
   const [ytStatusMsg, setYtStatusMsg] = useState<string | null>(null);
   const [canExtract, setCanExtract] = useState(true);
   const [abLoops, setAbLoops] = useState<Record<string, AbLoopSetting>>({});
+  const [showExpandedPlayer, setShowExpandedPlayer] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
+  const waveformCacheRef = useRef<Map<string, number[]>>(new Map());
 
   // Notion / YouTube / Audio import bar
   const [importUrl, setImportUrl] = useState("");
@@ -401,12 +406,74 @@ export default function SoundCloudPlaylistClient({
       audio.src = playingAudio.src;
       audio.load();
     }
+    audio.playbackRate = playbackRate;
     if (isPlaying) {
       void audio.play().catch(() => setIsPlaying(false));
     } else {
       audio.pause();
     }
-  }, [playingAudio, isPlaying]);
+  }, [playingAudio, isPlaying, playbackRate]);
+
+  // Decode real audio waveform peaks for the expanded practice/recording studio
+  useEffect(() => {
+    if (!showExpandedPlayer || !playingAudio?.src) return;
+    const src = playingAudio.src;
+    const cached = waveformCacheRef.current.get(src);
+    if (cached) {
+      setWaveformPeaks(cached);
+      return;
+    }
+
+    let cancelled = false;
+    setWaveformPeaks([]);
+
+    (async () => {
+      try {
+        const res = await fetch(src);
+        if (!res.ok) return;
+        const buf = await res.arrayBuffer();
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext })
+            .webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const audioBuf = await ctx.decodeAudioData(buf);
+        const channel = audioBuf.getChannelData(0);
+        const bars = 72;
+        const blockSize = Math.max(1, Math.floor(channel.length / bars));
+        const peaks: number[] = [];
+        for (let i = 0; i < bars; i++) {
+          let max = 0;
+          const start = i * blockSize;
+          const step = Math.max(1, Math.floor(blockSize / 64));
+          for (let j = 0; j < blockSize; j += step) {
+            const v = Math.abs(channel[start + j] || 0);
+            if (v > max) max = v;
+          }
+          peaks.push(Math.max(0.08, Math.min(1, max)));
+        }
+        void ctx.close();
+        if (!cancelled) {
+          waveformCacheRef.current.set(src, peaks);
+          setWaveformPeaks(peaks);
+        }
+      } catch {
+        // Fallback flat-ish aesthetic waveform if decode fails
+        if (!cancelled) {
+          setWaveformPeaks(
+            Array.from({ length: 72 }, (_, i) =>
+              0.22 + 0.55 * Math.abs(Math.sin(i * 0.37) * Math.cos(i * 0.13))
+            )
+          );
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showExpandedPlayer, playingAudio?.src]);
 
   const togglePlayCeremony = (idx: number) => {
     const t = ORIGINAL_CEREMONY_TRACKS[idx];
@@ -742,6 +809,32 @@ export default function SoundCloudPlaylistClient({
     }
     setCurrentTime(currentLoop.a);
     setIsPlaying(true);
+  };
+
+  const nudgeLoopPoint = (point: "a" | "b", deltaSec: number) => {
+    if (!currentTrackKey || !currentLoop) return;
+    const total = duration || playingAudio?.fallbackDur || 180;
+    setAbLoops((prev) => {
+      const cur = prev[currentTrackKey];
+      if (!cur) return prev;
+      if (point === "a" && cur.a !== null) {
+        const nextA = Math.max(0, Math.min(total, cur.a + deltaSec));
+        const valid = cur.b !== null && cur.b > nextA + 0.3;
+        return {
+          ...prev,
+          [currentTrackKey]: { ...cur, a: nextA, enabled: valid ? cur.enabled : false },
+        };
+      }
+      if (point === "b" && cur.b !== null) {
+        const nextB = Math.max(0, Math.min(total, cur.b + deltaSec));
+        const valid = cur.a !== null && nextB > cur.a + 0.3;
+        return {
+          ...prev,
+          [currentTrackKey]: { ...cur, b: nextB, enabled: valid ? cur.enabled : false },
+        };
+      }
+      return prev;
+    });
   };
 
   const currentPlayerTrack: CeremonyTrack = ORIGINAL_CEREMONY_TRACKS[0];
@@ -1775,12 +1868,21 @@ export default function SoundCloudPlaylistClient({
               </button>
             </div>
 
-            <div className="min-w-0 flex-1">
-              <div className="mb-1 flex items-center justify-between text-xs">
-                <span className="truncate font-semibold text-white">
-                  {playingAudio
-                    ? `${playingAudio.title} — ${playingAudio.artistsLine}`
-                    : `${currentPlayerTrack.slug}. ${currentPlayerTrack.title} — ${currentPlayerTrack.artistsLine}`}
+            <div
+              onClick={() => playingAudio && setShowExpandedPlayer(true)}
+              className={`min-w-0 flex-1 ${playingAudio ? "cursor-pointer" : ""}`}
+              title={playingAudio ? "눌러서 파형 & 구간 반복 스튜디오 열기" : undefined}
+            >
+              <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+                <span className="flex min-w-0 items-center gap-1.5 font-semibold text-white">
+                  <span className="truncate">
+                    {playingAudio
+                      ? `${playingAudio.title} — ${playingAudio.artistsLine}`
+                      : `${currentPlayerTrack.slug}. ${currentPlayerTrack.title} — ${currentPlayerTrack.artistsLine}`}
+                  </span>
+                  {playingAudio && (
+                    <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[#1DB954]" />
+                  )}
                 </span>
                 <span className="shrink-0 font-mono text-[#b3b3b3]">
                   {formatTime(currentTime)} /{" "}
@@ -1789,7 +1891,10 @@ export default function SoundCloudPlaylistClient({
                   )}
                 </span>
               </div>
-              <div className="relative flex items-center">
+              <div
+                className="relative flex items-center"
+                onClick={(e) => e.stopPropagation()}
+              >
                 {currentLoop?.a !== null &&
                   currentLoop?.a !== undefined &&
                   currentLoop?.b !== null &&
@@ -1828,10 +1933,308 @@ export default function SoundCloudPlaylistClient({
               </div>
             </div>
 
+            {playingAudio && (
+              <button
+                type="button"
+                onClick={() => setShowExpandedPlayer(true)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-zinc-200 hover:bg-[#1DB954] hover:text-black"
+                title="파형 & 구간 반복 열기"
+              >
+                <ChevronUp className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">파형/연습</span>
+              </button>
+            )}
+
             <Volume2 className="hidden h-4 w-4 shrink-0 text-[#b3b3b3] sm:block" />
           </div>
         </div>
       </footer>
+
+      {/* Expanded Spotify Now-Playing & Waveform Practice Studio */}
+      {showExpandedPlayer && playingAudio && (
+        <div className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-gradient-to-b from-[#3d1e19] via-[#121212] to-[#000000] px-4 py-5 text-white sm:px-8">
+          <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-between gap-6">
+            {/* Top Bar */}
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setShowExpandedPlayer(false)}
+                className="rounded-full bg-white/10 p-2 text-zinc-200 hover:bg-white/20"
+                aria-label="닫기"
+              >
+                <ChevronDown className="h-5 w-5" />
+              </button>
+              <div className="text-center">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+                  {isEpMode ? resolvedEpTitle : ORIGINAL_CEREMONY_PLAYLIST.title}
+                </p>
+                <p className="text-xs font-semibold text-white">
+                  연습 · 녹음 구간 스튜디오
+                </p>
+              </div>
+              <span className="w-9" />
+            </div>
+
+            {/* Cover + Track Info */}
+            <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left">
+              <img
+                src={
+                  isEpMode
+                    ? "/covers/next-ep-cover.jpg"
+                    : "/api/original-ceremony/cover?variant=album"
+                }
+                alt={playingAudio.title}
+                className="h-36 w-36 shrink-0 rounded-xl object-cover shadow-[0_16px_48px_rgba(0,0,0,0.7)] sm:h-40 sm:w-40"
+              />
+              <div className="min-w-0 space-y-1">
+                <h2 className="truncate text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+                  {playingAudio.title}
+                </h2>
+                <p className="text-sm font-medium text-[#b3b3b3]">
+                  {playingAudio.artistsLine}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2 sm:justify-start">
+                  {[0.75, 0.9, 1, 1.1].map((spd) => (
+                    <button
+                      key={spd}
+                      type="button"
+                      onClick={() => setPlaybackRate(spd)}
+                      className={`rounded-full px-2.5 py-1 font-mono text-[11px] font-bold transition ${
+                        playbackRate === spd
+                          ? "bg-[#1DB954] text-black"
+                          : "bg-white/10 text-zinc-300 hover:bg-white/20"
+                      }`}
+                    >
+                      {spd}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Interactive Waveform Scrubber with A-B Loop Highlight */}
+            <div className="space-y-2 rounded-2xl bg-black/40 p-4 ring-1 ring-white/10">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[#b3b3b3]">
+                <span>파형 터치로 원하는 위치 바로 이동</span>
+                <span className="font-mono">
+                  {formatTime(currentTime)} /{" "}
+                  {formatTime(duration || playingAudio.fallbackDur)}
+                </span>
+              </div>
+
+              <div
+                className="relative flex h-24 cursor-pointer items-center gap-[2px] overflow-hidden rounded-xl bg-white/5 px-2"
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const ratio = Math.max(
+                    0,
+                    Math.min(1, (e.clientX - rect.left) / rect.width)
+                  );
+                  const total = duration || playingAudio.fallbackDur || 180;
+                  const targetTime = ratio * total;
+                  if (audioRef.current) {
+                    audioRef.current.currentTime = targetTime;
+                  }
+                  setCurrentTime(targetTime);
+                }}
+              >
+                {(() => {
+                  const total = duration || playingAudio.fallbackDur || 1;
+                  const bars =
+                    waveformPeaks.length > 0
+                      ? waveformPeaks
+                      : Array.from({ length: 72 }, () => 0.3);
+                  const hasLoop =
+                    currentLoop?.a !== null &&
+                    currentLoop?.a !== undefined &&
+                    currentLoop?.b !== null &&
+                    currentLoop?.b !== undefined &&
+                    currentLoop.b > currentLoop.a;
+                  const aRatio =
+                    currentLoop?.a !== null && currentLoop?.a !== undefined
+                      ? currentLoop.a / total
+                      : null;
+                  const bRatio =
+                    currentLoop?.b !== null && currentLoop?.b !== undefined
+                      ? currentLoop.b / total
+                      : null;
+
+                  return (
+                    <>
+                      {hasLoop && aRatio !== null && bRatio !== null && (
+                        <div
+                          className="pointer-events-none absolute inset-y-0 bg-[#1DB954]/20 border-x border-[#1DB954]"
+                          style={{
+                            left: `${aRatio * 100}%`,
+                            width: `${Math.max(0, (bRatio - aRatio) * 100)}%`,
+                          }}
+                        />
+                      )}
+                      {bars.map((amp, i) => {
+                        const barRatio = i / bars.length;
+                        const played = barRatio <= currentTime / total;
+                        const inLoop =
+                          hasLoop &&
+                          aRatio !== null &&
+                          bRatio !== null &&
+                          barRatio >= aRatio &&
+                          barRatio <= bRatio;
+                        return (
+                          <div
+                            key={i}
+                            className={`relative z-10 flex-1 rounded-full transition-colors ${
+                              played
+                                ? "bg-[#1DB954]"
+                                : inLoop
+                                  ? "bg-[#1DB954]/55"
+                                  : "bg-white/25"
+                            }`}
+                            style={{ height: `${Math.round(amp * 82)}%` }}
+                          />
+                        );
+                      })}
+                    </>
+                  );
+                })()}
+              </div>
+
+              {/* A-B Loop Fine Control Grid */}
+              <div className="grid grid-cols-2 gap-2 pt-2">
+                <div className="flex items-center justify-between gap-1 rounded-xl bg-white/5 p-2">
+                  <button
+                    type="button"
+                    onClick={setLoopA}
+                    className="flex-1 rounded-lg bg-white/10 px-2.5 py-2 text-xs font-bold text-white hover:bg-[#1DB954] hover:text-black"
+                  >
+                    {currentLoop?.a !== null && currentLoop?.a !== undefined
+                      ? `A: ${formatTime(currentLoop.a)}`
+                      : "A 시작 찍기"}
+                  </button>
+                  {currentLoop?.a !== null && currentLoop?.a !== undefined && (
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => nudgeLoopPoint("a", -1)}
+                        className="rounded bg-white/10 px-2 py-2 font-mono text-[10px] font-bold hover:bg-white/20"
+                      >
+                        -1s
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => nudgeLoopPoint("a", 1)}
+                        className="rounded bg-white/10 px-2 py-2 font-mono text-[10px] font-bold hover:bg-white/20"
+                      >
+                        +1s
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-1 rounded-xl bg-white/5 p-2">
+                  <button
+                    type="button"
+                    onClick={setLoopB}
+                    className="flex-1 rounded-lg bg-white/10 px-2.5 py-2 text-xs font-bold text-white hover:bg-[#1DB954] hover:text-black"
+                  >
+                    {currentLoop?.b !== null && currentLoop?.b !== undefined
+                      ? `B: ${formatTime(currentLoop.b)}`
+                      : "B 끝 찍기"}
+                  </button>
+                  {currentLoop?.b !== null && currentLoop?.b !== undefined && (
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => nudgeLoopPoint("b", -1)}
+                        className="rounded bg-white/10 px-2 py-2 font-mono text-[10px] font-bold hover:bg-white/20"
+                      >
+                        -1s
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => nudgeLoopPoint("b", 1)}
+                        className="rounded bg-white/10 px-2 py-2 font-mono text-[10px] font-bold hover:bg-white/20"
+                      >
+                        +1s
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {currentLoop?.a !== null &&
+                  currentLoop?.a !== undefined &&
+                  currentLoop?.b !== null &&
+                  currentLoop?.b !== undefined &&
+                  currentLoop.b > currentLoop.a && (
+                    <button
+                      type="button"
+                      onClick={toggleLoopEnabled}
+                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-4 text-xs font-bold transition ${
+                        currentLoop.enabled
+                          ? "bg-[#1DB954] text-black"
+                          : "bg-white/10 text-white hover:bg-white/20"
+                      }`}
+                    >
+                      <Repeat className="h-3.5 w-3.5" />
+                      {currentLoop.enabled ? "구간 반복 ON" : "구간 반복 OFF"}
+                    </button>
+                  )}
+                {currentLoop?.a !== null && currentLoop?.a !== undefined && (
+                  <button
+                    type="button"
+                    onClick={jumpToLoopA}
+                    className="min-h-[40px] rounded-full bg-white/10 px-4 text-xs font-bold text-white hover:bg-white/20"
+                  >
+                    A로 바로 점프
+                  </button>
+                )}
+                {currentLoop && (
+                  <button
+                    type="button"
+                    onClick={clearLoop}
+                    className="min-h-[40px] rounded-full bg-white/10 px-4 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
+                  >
+                    구간 해제
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Big Transport Controls */}
+            <div className="flex items-center justify-center gap-8 pb-4">
+              <button
+                type="button"
+                onClick={playPrevTrack}
+                aria-label="이전 곡"
+                className="p-3 text-zinc-200 hover:text-white"
+              >
+                <SkipBack className="h-7 w-7 fill-current" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsPlaying((p) => !p)}
+                aria-label={isPlaying ? "일시정지" : "재생"}
+                className="flex h-16 w-16 items-center justify-center rounded-full bg-[#1DB954] text-black shadow-2xl transition hover:scale-105 hover:bg-[#1ed760]"
+              >
+                {isPlaying ? (
+                  <Pause className="h-7 w-7 fill-current" />
+                ) : (
+                  <Play className="ml-1 h-7 w-7 fill-current" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={playNextTrack}
+                aria-label="다음 곡"
+                className="p-3 text-zinc-200 hover:text-white"
+              >
+                <SkipForward className="h-7 w-7 fill-current" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
