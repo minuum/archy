@@ -134,7 +134,7 @@ export function CopyFieldButton({
         onClick={handleVisualSync}
         {...({ command: "--copy", commandfor: targetId } as Record<string, string>)}
         {...(ariaLabel ? { "aria-label": ariaLabel } : {})}
-        className={`group inline-flex min-w-[24px] min-h-[24px] items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800/90 px-2.5 py-1 text-xs font-semibold text-zinc-200 transition-colors hover:border-[#ff5500] hover:bg-[#ff5500] hover:text-white data-[copied]:border-emerald-500 data-[copied]:bg-emerald-600 data-[copied]:text-white ${className}`}
+        className={`group inline-flex min-w-[24px] min-h-[24px] items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800/90 px-2.5 py-1 text-xs font-semibold text-zinc-200 transition-colors hover:border-[#1DB954] hover:bg-[#1DB954] hover:text-black data-[copied]:border-emerald-500 data-[copied]:bg-emerald-600 data-[copied]:text-white ${className}`}
       >
         {copiedVisual ? (
           <Check className="h-3.5 w-3.5" aria-hidden="true" />

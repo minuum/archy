@@ -494,11 +494,16 @@ export default function SoundCloudPlaylistClient({
   };
 
   const getMatchedDownloadedFile = (track: NotionTrackItem): string | undefined => {
-    if (track.downloadedFile && downloadedFiles.includes(track.downloadedFile)) {
+    const safeTitle = track.title.replace(/[\\/:*?"<>|]/g, "_").replace(/\s+/g, " ").trim();
+    const matched = downloadedFiles.find((f) => f === `${safeTitle}.mp3`);
+    if (matched) return matched;
+    if (track.downloadedFile) {
+      if (downloadedFiles.length === 0 || downloadedFiles.includes(track.downloadedFile)) {
+        return track.downloadedFile;
+      }
       return track.downloadedFile;
     }
-    const safeTitle = track.title.replace(/[\\/:*?"<>|]/g, "_").replace(/\s+/g, " ").trim();
-    return downloadedFiles.find((f) => f === `${safeTitle}.mp3`);
+    return undefined;
   };
 
   const togglePlayNotion = (idx: number) => {
@@ -899,7 +904,11 @@ export default function SoundCloudPlaylistClient({
                       const firstPlayable = notionTracks.findIndex((t) =>
                         Boolean(getMatchedDownloadedFile(t))
                       );
-                      if (firstPlayable >= 0) playTrackByIndex("notion", firstPlayable);
+                      if (firstPlayable >= 0) {
+                        playTrackByIndex("notion", firstPlayable);
+                      } else {
+                        setYtStatusMsg("재생할 음원이 없습니다. 아래 트랙의 '320k 추출' 또는 '오디오 저장'을 먼저 눌러주세요.");
+                      }
                     }}
                     aria-label={isPlaying ? "일시정지" : "재생"}
                     className="flex h-12 w-12 items-center justify-center rounded-full bg-[#1DB954] text-black shadow-xl transition hover:scale-105 hover:bg-[#1ed760]"
@@ -937,7 +946,7 @@ export default function SoundCloudPlaylistClient({
                       v === "album" ? "poster" : v === "poster" ? "banner" : "album"
                     )
                   }
-                  className="rounded bg-black/75 px-2 py-1 text-[11px] font-medium text-zinc-200 backdrop-blur hover:bg-[#ff5500] hover:text-white"
+                  className="rounded bg-black/75 px-2 py-1 text-[11px] font-medium text-zinc-200 backdrop-blur hover:bg-[#1DB954] hover:text-black"
                   title="커버 이미지 전환"
                 >
                   <ImageIcon className="mr-1 inline h-3 w-3" />
@@ -949,7 +958,7 @@ export default function SoundCloudPlaylistClient({
                 </button>
                 <a
                   href={`/api/original-ceremony/cover?variant=${coverVariant}&download=1`}
-                  className="rounded bg-black/75 px-2 py-1 text-[11px] font-medium text-zinc-200 backdrop-blur hover:bg-[#ff5500] hover:text-white"
+                  className="rounded bg-black/75 px-2 py-1 text-[11px] font-medium text-zinc-200 backdrop-blur hover:bg-[#1DB954] hover:text-black"
                   title="커버 이미지 다운로드"
                 >
                   <Download className="h-3 w-3" />
@@ -963,7 +972,7 @@ export default function SoundCloudPlaylistClient({
                 <div>
                   <Link
                     href="/"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700/80 bg-zinc-900/80 px-3 py-1 text-xs font-medium text-zinc-300 transition hover:border-[#ff5500] hover:text-white"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700/80 bg-zinc-900/80 px-3 py-1 text-xs font-medium text-zinc-300 transition hover:border-[#1DB954] hover:text-white"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
                     archy 메인 허브
@@ -971,7 +980,7 @@ export default function SoundCloudPlaylistClient({
                 </div>
               )}
               <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                <span className="rounded bg-[#ff5500]/20 px-2 py-0.5 text-[#ff6a1a]">
+                <span className="rounded bg-[#1DB954]/20 px-2 py-0.5 text-[#1ed760]">
                   {epTitle ? `archy EP · ${epTitle}` : "einarch · SoundCloud & Archive"}
                 </span>
                 <span>·</span>
@@ -987,7 +996,7 @@ export default function SoundCloudPlaylistClient({
                   type="button"
                   onClick={() => togglePlayCeremony(0)}
                   aria-label={isPlaying ? "일시정지" : "전체 재생"}
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#ff5500] text-white shadow-lg transition hover:bg-[#ff6a1a]"
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#1DB954] text-black shadow-lg transition hover:bg-[#1ed760]"
                 >
                   {isPlaying ? (
                     <Pause className="h-5 w-5 fill-current" />
@@ -1021,7 +1030,7 @@ export default function SoundCloudPlaylistClient({
                   onClick={() => setActiveTab("notion")}
                   className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${
                     activeTab === "notion"
-                      ? "bg-[#ff5500] text-white"
+                      ? "bg-[#1DB954] text-black"
                       : "border border-zinc-700 bg-zinc-800/80 text-zinc-300 hover:text-white"
                   }`}
                 >
@@ -1032,7 +1041,7 @@ export default function SoundCloudPlaylistClient({
                   onClick={() => setActiveTab("ceremony")}
                   className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${
                     activeTab === "ceremony"
-                      ? "bg-[#ff5500] text-white"
+                      ? "bg-[#1DB954] text-black"
                       : "border border-zinc-700 bg-zinc-800/80 text-zinc-300 hover:text-white"
                   }`}
                 >
@@ -1041,7 +1050,7 @@ export default function SoundCloudPlaylistClient({
                 <button
                   type="button"
                   onClick={() => setShowPlaylistKit((s) => !s)}
-                  className="rounded-md border border-zinc-700 bg-zinc-800/80 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#ff5500] hover:text-white"
+                  className="rounded-md border border-zinc-700 bg-zinc-800/80 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#1DB954] hover:text-white"
                 >
                   {showPlaylistKit ? "설명/태그 닫기" : "플레이리스트 설명/태그"}
                 </button>
@@ -1093,7 +1102,7 @@ export default function SoundCloudPlaylistClient({
             <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-zinc-300">
-                  <Link2 className="h-4 w-4 text-[#ff6a1a]" />
+                  <Link2 className="h-4 w-4 text-[#1ed760]" />
                   노션 / 유튜브 링크 추가 &amp; 트랙리스트 편집
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1101,7 +1110,7 @@ export default function SoundCloudPlaylistClient({
                     type="button"
                     disabled={!canExtract}
                     onClick={handleBatchDownloadAll}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-[#ff5500] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#ff6a1a] disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[#1DB954] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1ed760] disabled:opacity-40 disabled:cursor-not-allowed"
                     title={
                       canExtract
                         ? "유튜브 320k MP3 일괄 추출"
@@ -1116,7 +1125,7 @@ export default function SoundCloudPlaylistClient({
                   <button
                     type="button"
                     onClick={addBlankNotionTrack}
-                    className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#ff5500]"
+                    className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#1DB954]"
                   >
                     <Plus className="h-3.5 w-3.5" />곡 추가
                   </button>
@@ -1141,27 +1150,27 @@ export default function SoundCloudPlaylistClient({
                   value={importUrl}
                   onChange={(e) => setImportUrl(e.target.value)}
                   placeholder="유튜브 / 노션 페이지 / 오디오(.mp3) 링크 붙여넣기..."
-                  className="min-h-[42px] flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-[#ff5500] focus:outline-none sm:text-xs"
+                  className="min-h-[42px] flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-[#1DB954] focus:outline-none sm:text-xs"
                 />
                 <input
                   type="text"
                   value={importTitle}
                   onChange={(e) => setImportTitle(e.target.value)}
                   placeholder="트랙 제목 (선택)"
-                  className="min-h-[42px] rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-[#ff5500] focus:outline-none sm:w-44 sm:text-xs"
+                  className="min-h-[42px] rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-[#1DB954] focus:outline-none sm:w-44 sm:text-xs"
                 />
                 <input
                   type="text"
                   value={importArtists}
                   onChange={(e) => setImportArtists(e.target.value)}
                   placeholder="아티스트 (기본 EIN)"
-                  className="min-h-[42px] rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-[#ff5500] focus:outline-none sm:w-36 sm:text-xs"
+                  className="min-h-[42px] rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-[#1DB954] focus:outline-none sm:w-36 sm:text-xs"
                 />
                 <button
                   type="button"
                   disabled={importing || !importUrl.trim()}
                   onClick={handleImportLink}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 px-4 py-2 text-xs font-bold text-white hover:border-[#ff5500] hover:bg-[#ff5500] disabled:opacity-40"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 px-4 py-2 text-xs font-bold text-white hover:border-[#1DB954] hover:bg-[#1DB954] disabled:opacity-40"
                 >
                   {importing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   추가 &amp; 저장
@@ -1196,7 +1205,7 @@ export default function SoundCloudPlaylistClient({
                     key={track.id}
                     className={`overflow-hidden rounded-xl border transition-colors ${
                       isOpen
-                        ? "border-[#ff5500]/60 bg-zinc-900/90"
+                        ? "border-[#1DB954]/60 bg-zinc-900/90"
                         : "border-zinc-800 bg-zinc-900/50 hover:border-zinc-700"
                     }`}
                   >
@@ -1209,9 +1218,9 @@ export default function SoundCloudPlaylistClient({
                         aria-label={`${track.title} 재생`}
                         className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold transition ${
                           isThisPlaying
-                            ? "bg-[#ff5500] text-white"
+                            ? "bg-[#1DB954] text-black"
                             : matchedFile
-                              ? "bg-zinc-800 text-zinc-200 hover:bg-[#ff5500] hover:text-white"
+                              ? "bg-zinc-800 text-zinc-200 hover:bg-[#1DB954] hover:text-black"
                               : "bg-zinc-900 text-zinc-600 cursor-not-allowed"
                         }`}
                         title={
@@ -1264,7 +1273,7 @@ export default function SoundCloudPlaylistClient({
 
                         <ChevronDown
                           className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform ${
-                            isOpen ? "rotate-180 text-[#ff6a1a]" : ""
+                            isOpen ? "rotate-180 text-[#1ed760]" : ""
                           }`}
                         />
                       </button>
@@ -1298,7 +1307,7 @@ export default function SoundCloudPlaylistClient({
                             (!!track.youtubeUrl.trim() && !canExtract && !track.audioUrl?.trim())
                           }
                           onClick={() => handleDownloadYoutubeMp3(track)}
-                          className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-[11px] font-bold text-zinc-200 hover:border-[#ff5500] hover:bg-[#ff5500] hover:text-white disabled:opacity-40"
+                          className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-[11px] font-bold text-zinc-200 hover:border-[#1DB954] hover:bg-[#1DB954] hover:text-black disabled:opacity-40"
                           title={
                             track.youtubeUrl.trim()
                               ? "유튜브에서 초고음질 320kbps MP3 추출"
@@ -1310,7 +1319,7 @@ export default function SoundCloudPlaylistClient({
                           ) : track.youtubeUrl.trim() ? (
                             <Youtube className="h-3.5 w-3.5 text-rose-400" />
                           ) : (
-                            <Music className="h-3.5 w-3.5 text-[#ff6a1a]" />
+                            <Music className="h-3.5 w-3.5 text-[#1ed760]" />
                           )}
                           <span>
                             {matchedFile
@@ -1462,7 +1471,7 @@ export default function SoundCloudPlaylistClient({
                           </div>
 
                           <div className="flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
-                            <Music className="h-4 w-4 shrink-0 text-[#ff6a1a]" />
+                            <Music className="h-4 w-4 shrink-0 text-[#1ed760]" />
                             <input
                               type="url"
                               value={track.audioUrl ?? ""}
@@ -1525,7 +1534,7 @@ export default function SoundCloudPlaylistClient({
                                 updateNotionTrack(track.id, { lyrics: e.target.value })
                               }
                               placeholder="가사나 작업 메모를 자유롭게 수정하세요..."
-                              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-sm leading-relaxed text-zinc-200 focus:border-[#ff5500] focus:outline-none"
+                              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-sm leading-relaxed text-zinc-200 focus:border-[#1DB954] focus:outline-none"
                             />
                           </div>
 
@@ -1581,7 +1590,7 @@ export default function SoundCloudPlaylistClient({
                     key={track.slug}
                     className={`overflow-hidden rounded-xl border transition-colors ${
                       isOpen
-                        ? "border-[#ff5500]/60 bg-zinc-900/90"
+                        ? "border-[#1DB954]/60 bg-zinc-900/90"
                         : "border-zinc-800 bg-zinc-900/50 hover:border-zinc-700"
                     }`}
                   >
@@ -1594,8 +1603,8 @@ export default function SoundCloudPlaylistClient({
                         }`}
                         className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold transition ${
                           isThisPlaying
-                            ? "bg-[#ff5500] text-white"
-                            : "bg-zinc-800 text-zinc-300 hover:bg-[#ff5500] hover:text-white"
+                            ? "bg-[#1DB954] text-black"
+                            : "bg-zinc-800 text-zinc-300 hover:bg-[#1DB954] hover:text-black"
                         }`}
                       >
                         {isThisPlaying ? (
@@ -1639,7 +1648,7 @@ export default function SoundCloudPlaylistClient({
                           </div>
                           <ChevronDown
                             className={`h-4 w-4 text-zinc-400 transition-transform duration-200 ${
-                              isOpen ? "rotate-180 text-[#ff6a1a]" : ""
+                              isOpen ? "rotate-180 text-[#1ed760]" : ""
                             }`}
                           />
                         </div>
@@ -1648,7 +1657,7 @@ export default function SoundCloudPlaylistClient({
                       <a
                         href={`/api/original-ceremony/audio/${track.slug}?download=1`}
                         aria-label={`${track.title} MP3 다운로드`}
-                        className="shrink-0 rounded-md border border-zinc-700 bg-zinc-800 p-2 text-zinc-300 hover:border-[#ff5500] hover:text-white"
+                        className="shrink-0 rounded-md border border-zinc-700 bg-zinc-800 p-2 text-zinc-300 hover:border-[#1DB954] hover:text-white"
                         title="MP3 다운로드"
                       >
                         <Download className="h-3.5 w-3.5" />
@@ -1937,11 +1946,11 @@ export default function SoundCloudPlaylistClient({
               <button
                 type="button"
                 onClick={() => setShowExpandedPlayer(true)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-zinc-200 hover:bg-[#1DB954] hover:text-black"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#1DB954]/50 bg-[#1DB954]/20 px-3 py-1.5 text-[11px] font-bold text-[#1DB954] transition hover:bg-[#1DB954] hover:text-black"
                 title="파형 & 구간 반복 열기"
               >
                 <ChevronUp className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">파형/연습</span>
+                <span>파형</span>
               </button>
             )}
 
