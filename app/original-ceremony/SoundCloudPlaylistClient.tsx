@@ -16,11 +16,13 @@ import {
   Pause,
   Play,
   Plus,
+  Repeat,
   RotateCcw,
   SkipBack,
   SkipForward,
   Trash2,
   Volume2,
+  X,
   Youtube,
 } from "lucide-react";
 import {
@@ -35,6 +37,13 @@ import {
 import { CopyFieldButton } from "./CopyFieldButton";
 
 const NOTION_STORAGE_KEY = "oc_notion_tracklist_v1";
+const AB_LOOP_STORAGE_KEY = "archy_ab_loops_v1";
+
+interface AbLoopSetting {
+  a: number | null;
+  b: number | null;
+  enabled: boolean;
+}
 
 function formatTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return "0:00";
@@ -94,6 +103,7 @@ export default function SoundCloudPlaylistClient({
   const [downloadingIds, setDownloadingIds] = useState<Record<string, boolean>>({});
   const [ytStatusMsg, setYtStatusMsg] = useState<string | null>(null);
   const [canExtract, setCanExtract] = useState(true);
+  const [abLoops, setAbLoops] = useState<Record<string, AbLoopSetting>>({});
 
   // Notion / YouTube / Audio import bar
   const [importUrl, setImportUrl] = useState("");
@@ -137,6 +147,18 @@ export default function SoundCloudPlaylistClient({
       // ignore invalid storage
     }
 
+    try {
+      const savedLoops = localStorage.getItem(AB_LOOP_STORAGE_KEY);
+      if (savedLoops) {
+        const parsedLoops = JSON.parse(savedLoops) as Record<string, AbLoopSetting>;
+        if (parsedLoops && typeof parsedLoops === "object") {
+          setAbLoops(parsedLoops);
+        }
+      }
+    } catch {
+      // ignore
+    }
+
     fetch("/api/original-ceremony/youtube")
       .then((r) => r.json())
       .then((d: { files?: string[]; canExtract?: boolean }) => {
@@ -155,29 +177,126 @@ export default function SoundCloudPlaylistClient({
   }, [notionTracks, storageKey]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(AB_LOOP_STORAGE_KEY, JSON.stringify(abLoops));
+    } catch {
+      // ignore
+    }
+  }, [abLoops]);
+
+  const currentTrackKey = playingAudio
+    ? `${playingAudio.source}:${playingAudio.src}`
+    : "";
+  const currentLoop: AbLoopSetting | undefined = currentTrackKey
+    ? abLoops[currentTrackKey]
+    : undefined;
+
+  const getPlayableNotionIndices = () =>
+    notionTracks
+      .map((t, idx) => (getMatchedDownloadedFile(t) ? idx : -1))
+      .filter((idx) => idx >= 0);
+
+  const playTrackByIndex = (source: "notion" | "ceremony", idx: number) => {
+    if (source === "notion") {
+      const t = notionTracks[idx];
+      const file = t ? getMatchedDownloadedFile(t) : undefined;
+      if (!t || !file) return;
+      const src = `/api/original-ceremony/youtube?file=${encodeURIComponent(file)}`;
+      setNotionOpenIdx(idx);
+      setPlayingAudio({
+        source: "notion",
+        index: idx,
+        title: t.title,
+        artistsLine: t.artistsLine,
+        src,
+        fallbackDur: 180,
+      });
+      setIsPlaying(true);
+    } else {
+      const t = ORIGINAL_CEREMONY_TRACKS[idx];
+      if (!t) return;
+      setOpenIdx(idx);
+      setPlayingAudio({
+        source: "ceremony",
+        index: idx,
+        title: t.title,
+        artistsLine: t.artistsLine,
+        src: `/api/original-ceremony/audio/${t.slug}`,
+        fallbackDur: t.durationSec,
+      });
+      setIsPlaying(true);
+    }
+  };
+
+  const playNextTrack = () => {
+    const useNotion =
+      playingAudio?.source === "notion" ||
+      (!playingAudio && (isEpMode || activeTab === "notion"));
+
+    if (useNotion) {
+      const playable = getPlayableNotionIndices();
+      if (playable.length === 0) {
+        setIsPlaying(false);
+        return;
+      }
+      const curPos = playingAudio ? playable.indexOf(playingAudio.index) : -1;
+      const nextIdx = playable[(curPos + 1) % playable.length];
+      playTrackByIndex("notion", nextIdx);
+      return;
+    }
+
+    const cur = playingAudio?.source === "ceremony" ? playingAudio.index : -1;
+    const nextIdx = (cur + 1) % ORIGINAL_CEREMONY_TRACKS.length;
+    playTrackByIndex("ceremony", nextIdx);
+  };
+
+  const playPrevTrack = () => {
+    const useNotion =
+      playingAudio?.source === "notion" ||
+      (!playingAudio && (isEpMode || activeTab === "notion"));
+
+    if (useNotion) {
+      const playable = getPlayableNotionIndices();
+      if (playable.length === 0) return;
+      const curPos = playingAudio ? playable.indexOf(playingAudio.index) : 0;
+      const prevIdx = playable[(curPos - 1 + playable.length) % playable.length];
+      playTrackByIndex("notion", prevIdx);
+      return;
+    }
+
+    const cur = playingAudio?.source === "ceremony" ? playingAudio.index : 0;
+    const prevIdx =
+      (cur - 1 + ORIGINAL_CEREMONY_TRACKS.length) % ORIGINAL_CEREMONY_TRACKS.length;
+    playTrackByIndex("ceremony", prevIdx);
+  };
+
+  useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
 
-    const onTime = () => setCurrentTime(audio.currentTime);
-    const onMeta = () => setDuration(audio.duration || 0);
-    const onEnded = () => {
-      if (playingAudio?.source === "ceremony") {
-        const next = playingAudio.index + 1;
-        if (next < ORIGINAL_CEREMONY_TRACKS.length) {
-          const t = ORIGINAL_CEREMONY_TRACKS[next];
-          setOpenIdx(next);
-          setPlayingAudio({
-            source: "ceremony",
-            index: next,
-            title: t.title,
-            artistsLine: t.artistsLine,
-            src: `/api/original-ceremony/audio/${t.slug}`,
-            fallbackDur: t.durationSec,
-          });
-          return;
+    const onTime = () => {
+      const now = audio.currentTime;
+      setCurrentTime(now);
+      if (
+        currentLoop?.enabled &&
+        currentLoop.a !== null &&
+        currentLoop.b !== null &&
+        currentLoop.b > currentLoop.a
+      ) {
+        if (now >= currentLoop.b || now < currentLoop.a - 0.5) {
+          audio.currentTime = currentLoop.a;
+          setCurrentTime(currentLoop.a);
         }
       }
-      setIsPlaying(false);
+    };
+    const onMeta = () => setDuration(audio.duration || 0);
+    const onEnded = () => {
+      if (currentLoop?.enabled && currentLoop.a !== null) {
+        audio.currentTime = currentLoop.a;
+        void audio.play().catch(() => setIsPlaying(false));
+        return;
+      }
+      playNextTrack();
     };
 
     audio.addEventListener("timeupdate", onTime);
@@ -188,7 +307,39 @@ export default function SoundCloudPlaylistClient({
       audio.removeEventListener("loadedmetadata", onMeta);
       audio.removeEventListener("ended", onEnded);
     };
-  }, [playingAudio]);
+  });
+
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+    if (!playingAudio) return;
+
+    const coverSrc = isEpMode
+      ? "/covers/next-ep-cover.jpg"
+      : "/api/original-ceremony/cover?variant=album";
+
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: playingAudio.title,
+        artist: playingAudio.artistsLine,
+        album: isEpMode ? resolvedEpTitle : ORIGINAL_CEREMONY_PLAYLIST.title,
+        artwork: [{ src: coverSrc, sizes: "512x512", type: "image/jpeg" }],
+      });
+      navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
+
+      navigator.mediaSession.setActionHandler("play", () => setIsPlaying(true));
+      navigator.mediaSession.setActionHandler("pause", () => setIsPlaying(false));
+      navigator.mediaSession.setActionHandler("previoustrack", () => playPrevTrack());
+      navigator.mediaSession.setActionHandler("nexttrack", () => playNextTrack());
+      navigator.mediaSession.setActionHandler("seekto", (details) => {
+        if (typeof details.seekTime === "number" && audioRef.current) {
+          audioRef.current.currentTime = details.seekTime;
+          setCurrentTime(details.seekTime);
+        }
+      });
+    } catch {
+      // ignore unsupported MediaSession handlers
+    }
+  });
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -475,11 +626,76 @@ export default function SoundCloudPlaylistClient({
     setCurrentTime(val);
   };
 
+  const setLoopA = () => {
+    if (!currentTrackKey) return;
+    const t = audioRef.current ? audioRef.current.currentTime : currentTime;
+    setAbLoops((prev) => {
+      const existing = prev[currentTrackKey];
+      const resetB = existing?.b !== null && existing?.b !== undefined && existing.b <= t;
+      return {
+        ...prev,
+        [currentTrackKey]: {
+          a: t,
+          b: resetB ? null : (existing?.b ?? null),
+          enabled: resetB ? false : (existing?.enabled ?? false),
+        },
+      };
+    });
+  };
+
+  const setLoopB = () => {
+    if (!currentTrackKey) return;
+    const t = audioRef.current ? audioRef.current.currentTime : currentTime;
+    setAbLoops((prev) => {
+      const existing = prev[currentTrackKey];
+      const aVal = existing?.a ?? 0;
+      const valid = t > aVal + 0.3;
+      return {
+        ...prev,
+        [currentTrackKey]: {
+          a: aVal,
+          b: t,
+          enabled: valid,
+        },
+      };
+    });
+  };
+
+  const toggleLoopEnabled = () => {
+    if (!currentTrackKey || !currentLoop || currentLoop.a === null || currentLoop.b === null) return;
+    if (currentLoop.b <= currentLoop.a) return;
+    setAbLoops((prev) => ({
+      ...prev,
+      [currentTrackKey]: {
+        ...prev[currentTrackKey],
+        enabled: !prev[currentTrackKey].enabled,
+      },
+    }));
+  };
+
+  const clearLoop = () => {
+    if (!currentTrackKey) return;
+    setAbLoops((prev) => {
+      const next = { ...prev };
+      delete next[currentTrackKey];
+      return next;
+    });
+  };
+
+  const jumpToLoopA = () => {
+    if (!currentLoop || currentLoop.a === null) return;
+    if (audioRef.current) {
+      audioRef.current.currentTime = currentLoop.a;
+    }
+    setCurrentTime(currentLoop.a);
+    setIsPlaying(true);
+  };
+
   const currentPlayerTrack: CeremonyTrack = ORIGINAL_CEREMONY_TRACKS[0];
 
   return (
     <div className="min-h-screen bg-[#121212] text-white pb-28">
-      <audio ref={audioRef} preload="metadata" />
+      <audio ref={audioRef} preload="metadata" playsInline />
 
       {/* Top Header: Spotify-style Atmospheric EP Hero OR Original Ceremony Hero */}
       {isEpMode ? (
@@ -1386,91 +1602,177 @@ export default function SoundCloudPlaylistClient({
         )}
       </main>
 
-      {/* Bottom Sticky Audio Player Bar */}
-      <footer className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#000000]/95 px-4 py-3 backdrop-blur-lg sm:px-6">
-        <div className="mx-auto flex max-w-5xl items-center gap-4">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (playingAudio?.source === "ceremony") {
-                  const prev =
-                    (playingAudio.index - 1 + ORIGINAL_CEREMONY_TRACKS.length) %
-                    ORIGINAL_CEREMONY_TRACKS.length;
-                  togglePlayCeremony(prev);
-                } else {
-                  togglePlayCeremony(0);
-                }
-              }}
-              aria-label="이전 곡"
-              className="p-1.5 text-[#b3b3b3] hover:text-white"
-            >
-              <SkipBack className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (playingAudio) {
-                  setIsPlaying((p) => !p);
-                } else {
-                  togglePlayCeremony(0);
-                }
-              }}
-              aria-label={isPlaying ? "일시정지" : "재생"}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-black transition hover:scale-105"
-            >
-              {isPlaying ? (
-                <Pause className="h-4 w-4 fill-current" />
-              ) : (
-                <Play className="ml-0.5 h-4 w-4 fill-current" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (playingAudio?.source === "ceremony") {
-                  const next =
-                    (playingAudio.index + 1) % ORIGINAL_CEREMONY_TRACKS.length;
-                  togglePlayCeremony(next);
-                } else {
-                  togglePlayCeremony(0);
-                }
-              }}
-              aria-label="다음 곡"
-              className="p-1.5 text-[#b3b3b3] hover:text-white"
-            >
-              <SkipForward className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <div className="mb-1 flex items-center justify-between text-xs">
-              <span className="truncate font-semibold text-white">
-                {playingAudio
-                  ? `${playingAudio.title} — ${playingAudio.artistsLine}`
-                  : `${currentPlayerTrack.slug}. ${currentPlayerTrack.title} — ${currentPlayerTrack.artistsLine}`}
-              </span>
-              <span className="shrink-0 font-mono text-[#b3b3b3]">
-                {formatTime(currentTime)} /{" "}
-                {formatTime(
-                  duration || playingAudio?.fallbackDur || currentPlayerTrack.durationSec
+      {/* Bottom Sticky Audio Player Bar + A-B Loop */}
+      <footer className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#000000]/95 px-3 py-2.5 backdrop-blur-lg sm:px-6 sm:py-3">
+        <div className="mx-auto max-w-5xl space-y-2">
+          {/* A-B Loop Controls Bar (for recording & practice) */}
+          {playingAudio && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={setLoopA}
+                  className={`rounded-full px-2.5 py-1 font-bold transition ${
+                    currentLoop?.a !== null && currentLoop?.a !== undefined
+                      ? "bg-white/15 text-[#1DB954]"
+                      : "bg-white/10 text-zinc-300 hover:bg-white/20"
+                  }`}
+                >
+                  {currentLoop?.a !== null && currentLoop?.a !== undefined
+                    ? `A ${formatTime(currentLoop.a)}`
+                    : "A 시작 지정"}
+                </button>
+                <button
+                  type="button"
+                  onClick={setLoopB}
+                  className={`rounded-full px-2.5 py-1 font-bold transition ${
+                    currentLoop?.b !== null && currentLoop?.b !== undefined
+                      ? "bg-white/15 text-[#1DB954]"
+                      : "bg-white/10 text-zinc-300 hover:bg-white/20"
+                  }`}
+                >
+                  {currentLoop?.b !== null && currentLoop?.b !== undefined
+                    ? `B ${formatTime(currentLoop.b)}`
+                    : "B 끝 지정"}
+                </button>
+                {currentLoop?.a !== null &&
+                  currentLoop?.a !== undefined &&
+                  currentLoop?.b !== null &&
+                  currentLoop?.b !== undefined &&
+                  currentLoop.b > currentLoop.a && (
+                    <button
+                      type="button"
+                      onClick={toggleLoopEnabled}
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-bold transition ${
+                        currentLoop.enabled
+                          ? "bg-[#1DB954] text-black"
+                          : "bg-white/10 text-zinc-300 hover:bg-white/20"
+                      }`}
+                    >
+                      <Repeat className="h-3 w-3" />
+                      {currentLoop.enabled ? "구간 반복 ON" : "구간 반복 OFF"}
+                    </button>
+                  )}
+                {currentLoop?.a !== null && currentLoop?.a !== undefined && (
+                  <button
+                    type="button"
+                    onClick={jumpToLoopA}
+                    className="rounded-full bg-white/10 px-2.5 py-1 font-semibold text-zinc-200 hover:bg-white/20"
+                  >
+                    A로 이동
+                  </button>
                 )}
+                {currentLoop && (
+                  <button
+                    type="button"
+                    onClick={clearLoop}
+                    aria-label="구간 해제"
+                    className="rounded-full p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+                    title="구간 반복 해제"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              <span className="hidden text-[10px] text-[#727272] sm:inline">
+                곡별 구간 설정 자동 저장
               </span>
             </div>
-            <input
-              type="range"
-              min={0}
-              max={
-                duration || playingAudio?.fallbackDur || currentPlayerTrack.durationSec
-              }
-              value={currentTime}
-              onChange={handleSeek}
-              aria-label="재생 위치"
-              className="h-1 w-full cursor-pointer accent-[#1DB954]"
-            />
-          </div>
+          )}
 
-          <Volume2 className="hidden h-4 w-4 shrink-0 text-[#b3b3b3] sm:block" />
+          <div className="flex items-center gap-3 sm:gap-4">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={playPrevTrack}
+                aria-label="이전 곡"
+                className="p-2 text-[#b3b3b3] hover:text-white"
+              >
+                <SkipBack className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (playingAudio) {
+                    setIsPlaying((p) => !p);
+                  } else {
+                    playNextTrack();
+                  }
+                }}
+                aria-label={isPlaying ? "일시정지" : "재생"}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-black transition hover:scale-105"
+              >
+                {isPlaying ? (
+                  <Pause className="h-4 w-4 fill-current" />
+                ) : (
+                  <Play className="ml-0.5 h-4 w-4 fill-current" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={playNextTrack}
+                aria-label="다음 곡"
+                className="p-2 text-[#b3b3b3] hover:text-white"
+              >
+                <SkipForward className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <div className="mb-1 flex items-center justify-between text-xs">
+                <span className="truncate font-semibold text-white">
+                  {playingAudio
+                    ? `${playingAudio.title} — ${playingAudio.artistsLine}`
+                    : `${currentPlayerTrack.slug}. ${currentPlayerTrack.title} — ${currentPlayerTrack.artistsLine}`}
+                </span>
+                <span className="shrink-0 font-mono text-[#b3b3b3]">
+                  {formatTime(currentTime)} /{" "}
+                  {formatTime(
+                    duration || playingAudio?.fallbackDur || currentPlayerTrack.durationSec
+                  )}
+                </span>
+              </div>
+              <div className="relative flex items-center">
+                {currentLoop?.a !== null &&
+                  currentLoop?.a !== undefined &&
+                  currentLoop?.b !== null &&
+                  currentLoop?.b !== undefined &&
+                  (duration || playingAudio?.fallbackDur || 0) > 0 && (
+                    <div
+                      className="pointer-events-none absolute h-1 rounded-full bg-[#1DB954]/50"
+                      style={{
+                        left: `${Math.min(
+                          100,
+                          (currentLoop.a / (duration || playingAudio?.fallbackDur || 1)) * 100
+                        )}%`,
+                        width: `${Math.max(
+                          0,
+                          Math.min(
+                            100,
+                            ((currentLoop.b - currentLoop.a) /
+                              (duration || playingAudio?.fallbackDur || 1)) *
+                              100
+                          )
+                        )}%`,
+                      }}
+                    />
+                  )}
+                <input
+                  type="range"
+                  min={0}
+                  max={
+                    duration || playingAudio?.fallbackDur || currentPlayerTrack.durationSec
+                  }
+                  value={currentTime}
+                  onChange={handleSeek}
+                  aria-label="재생 위치"
+                  className="relative z-10 h-1.5 w-full cursor-pointer accent-[#1DB954]"
+                />
+              </div>
+            </div>
+
+            <Volume2 className="hidden h-4 w-4 shrink-0 text-[#b3b3b3] sm:block" />
+          </div>
         </div>
       </footer>
     </div>
