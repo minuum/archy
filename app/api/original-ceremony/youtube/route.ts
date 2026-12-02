@@ -50,50 +50,94 @@ function sanitizeFilename(name: string): string {
     .slice(0, 80);
 }
 
+function isYoutubeUrl(rawUrl: string): boolean {
+  return /(?:youtu\.be|youtube\.com)/i.test(rawUrl);
+}
+
+function hasFfmpegBin(): boolean {
+  try {
+    execFileSync(FFMPEG_BIN, ["-version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as { url?: string; title?: string };
     const rawUrl = body.url?.trim();
     if (!rawUrl) {
       return NextResponse.json(
-        { error: "유튜브 링크를 입력해주세요." },
+        { error: "유튜브 또는 오디오 파일 링크를 입력해주세요." },
         { status: 400 }
       );
     }
 
-    const cleanUrl = cleanYoutubeUrl(rawUrl);
     fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
 
     const baseName = body.title
       ? sanitizeFilename(body.title)
-      : `yt_${Date.now()}`;
-    const outTemplate = path.join(DOWNLOAD_DIR, `${baseName}.%(ext)s`);
+      : `track_${Date.now()}`;
     const finalMp3 = path.join(DOWNLOAD_DIR, `${baseName}.mp3`);
 
-    await execFileAsync(
-      YTDLP_BIN,
-      [
-        "--no-playlist",
-        "--ffmpeg-location",
-        FFMPEG_BIN,
-        "-f",
-        "bestaudio/best",
-        "-x",
-        "--audio-format",
-        "mp3",
-        "--audio-quality",
-        "0",
-        "--postprocessor-args",
-        "ffmpeg:-b:a 320k -ar 48000",
-        "--embed-thumbnail",
-        "--add-metadata",
-        "-o",
-        outTemplate,
-        "--force-overwrites",
-        cleanUrl,
-      ],
-      { timeout: 120_000 }
-    );
+    if (isYoutubeUrl(rawUrl)) {
+      const cleanUrl = cleanYoutubeUrl(rawUrl);
+      const outTemplate = path.join(DOWNLOAD_DIR, `${baseName}.%(ext)s`);
+
+      await execFileAsync(
+        YTDLP_BIN,
+        [
+          "--no-playlist",
+          "--ffmpeg-location",
+          FFMPEG_BIN,
+          "-f",
+          "bestaudio/best",
+          "-x",
+          "--audio-format",
+          "mp3",
+          "--audio-quality",
+          "0",
+          "--postprocessor-args",
+          "ffmpeg:-b:a 320k -ar 48000",
+          "--embed-thumbnail",
+          "--add-metadata",
+          "-o",
+          outTemplate,
+          "--force-overwrites",
+          cleanUrl,
+        ],
+        { timeout: 120_000 }
+      );
+    } else {
+      // Direct audio URL (e.g. Notion S3 audio/file block or .mp3/.wav/.m4a link)
+      const res = await fetch(rawUrl);
+      if (!res.ok) {
+        return NextResponse.json(
+          { error: `오디오 파일 다운로드 실패 (HTTP ${res.status})` },
+          { status: 400 }
+        );
+      }
+      const arrayBuf = await res.arrayBuffer();
+      const tmpInput = path.join(DOWNLOAD_DIR, `${baseName}.tmp_${Date.now()}`);
+      fs.writeFileSync(tmpInput, Buffer.from(arrayBuf));
+
+      try {
+        if (hasFfmpegBin()) {
+          await execFileAsync(
+            FFMPEG_BIN,
+            ["-y", "-i", tmpInput, "-vn", "-b:a", "320k", "-ar", "48000", finalMp3],
+            { timeout: 120_000 }
+          );
+          fs.unlinkSync(tmpInput);
+        } else {
+          fs.renameSync(tmpInput, finalMp3);
+        }
+      } catch (convErr) {
+        if (fs.existsSync(tmpInput)) fs.unlinkSync(tmpInput);
+        throw convErr;
+      }
+    }
 
     if (!fs.existsSync(finalMp3)) {
       return NextResponse.json(

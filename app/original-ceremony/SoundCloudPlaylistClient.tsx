@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   ChevronDown,
   Download,
@@ -10,6 +12,7 @@ import {
   Image as ImageIcon,
   Link2,
   Loader2,
+  Music,
   Pause,
   Play,
   Plus,
@@ -39,11 +42,26 @@ function formatTime(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-export default function SoundCloudPlaylistClient() {
+export interface SoundCloudPlaylistClientProps {
+  epId?: string;
+  epTitle?: string;
+  initialTab?: "ceremony" | "notion";
+  showBackToHub?: boolean;
+}
+
+export default function SoundCloudPlaylistClient({
+  epId,
+  epTitle,
+  initialTab = "notion",
+  showBackToHub = true,
+}: SoundCloudPlaylistClientProps = {}) {
   const uid = useId();
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const storageKey =
+    epId && epId !== "next-ep" ? `archy_ep_tracks_${epId}` : NOTION_STORAGE_KEY;
+  const seedDefaultTracks = !epId || epId === "next-ep";
 
-  const [activeTab, setActiveTab] = useState<"ceremony" | "notion">("notion");
+  const [activeTab, setActiveTab] = useState<"ceremony" | "notion">(initialTab);
 
   // Ceremony 7 tracks state
   const [openIdx, setOpenIdx] = useState<number | null>(0);
@@ -62,15 +80,19 @@ export default function SoundCloudPlaylistClient() {
   const [showPlaylistKit, setShowPlaylistKit] = useState(false);
 
   // Notion editable tracklist state
-  const [notionTracks, setNotionTracks] = useState<NotionTrackItem[]>(INITIAL_NOTION_TRACKS);
+  const [notionTracks, setNotionTracks] = useState<NotionTrackItem[]>(
+    seedDefaultTracks ? INITIAL_NOTION_TRACKS : []
+  );
   const [notionOpenIdx, setNotionOpenIdx] = useState<number | null>(0);
   const [downloadedFiles, setDownloadedFiles] = useState<string[]>([]);
   const [downloadingIds, setDownloadingIds] = useState<Record<string, boolean>>({});
   const [ytStatusMsg, setYtStatusMsg] = useState<string | null>(null);
   const [canExtract, setCanExtract] = useState(true);
 
-  // Notion / YouTube import bar
+  // Notion / YouTube / Audio import bar
   const [importUrl, setImportUrl] = useState("");
+  const [importTitle, setImportTitle] = useState("");
+  const [importArtists, setImportArtists] = useState("");
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
 
@@ -82,10 +104,10 @@ export default function SoundCloudPlaylistClient() {
   // Load saved Notion tracks from localStorage + scan already downloaded YT MP3s
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(NOTION_STORAGE_KEY);
+      const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved) as NotionTrackItem[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed) && (parsed.length > 0 || !seedDefaultTracks)) {
           setNotionTracks(parsed);
         }
       }
@@ -100,15 +122,15 @@ export default function SoundCloudPlaylistClient() {
         if (typeof d.canExtract === "boolean") setCanExtract(d.canExtract);
       })
       .catch(() => {});
-  }, []);
+  }, [storageKey, seedDefaultTracks]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(NOTION_STORAGE_KEY, JSON.stringify(notionTracks));
+      localStorage.setItem(storageKey, JSON.stringify(notionTracks));
     } catch {
       // ignore quota
     }
-  }, [notionTracks]);
+  }, [notionTracks, storageKey]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -206,16 +228,17 @@ export default function SoundCloudPlaylistClient() {
     }
   };
 
-  const handleDownloadYoutubeMp3 = async (track: NotionTrackItem) => {
-    if (!track.youtubeUrl.trim()) return;
+  const handleDownloadYoutubeMp3 = async (track: NotionTrackItem, overrideUrl?: string) => {
+    const targetUrl = (overrideUrl || track.youtubeUrl || track.audioUrl || "").trim();
+    if (!targetUrl) return;
     setDownloadingIds((prev) => ({ ...prev, [track.id]: true }));
-    setYtStatusMsg(`"${track.title}" 320kbps MP3 추출 중...`);
+    setYtStatusMsg(`"${track.title}" 320kbps MP3 저장 중...`);
     try {
       const res = await fetch("/api/original-ceremony/youtube", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          url: track.youtubeUrl,
+          url: targetUrl,
           title: track.title,
         }),
       });
@@ -235,7 +258,7 @@ export default function SoundCloudPlaylistClient() {
           item.id === track.id ? { ...item, downloadedFile: data.filename } : item
         )
       );
-      setYtStatusMsg(`"${track.title}" 320kbps MP3 추출 완료! (Original Ceremony/youtube_downloads/${data.filename})`);
+      setYtStatusMsg(`"${track.title}" 320kbps MP3 저장 완료! (${data.filename})`);
     } catch (err) {
       setYtStatusMsg(
         `오류 (${track.title}): ${err instanceof Error ? err.message : "추출 실패"}`
@@ -247,7 +270,7 @@ export default function SoundCloudPlaylistClient() {
 
   const handleBatchDownloadAll = async () => {
     for (const track of notionTracks) {
-      if (track.youtubeUrl.trim() && !getMatchedDownloadedFile(track)) {
+      if ((track.youtubeUrl.trim() || track.audioUrl?.trim()) && !getMatchedDownloadedFile(track)) {
         await handleDownloadYoutubeMp3(track);
       }
     }
@@ -304,27 +327,60 @@ export default function SoundCloudPlaylistClient() {
     setImportError(null);
 
     try {
-      // If it's a direct YouTube link, add it straight as a track
+      // If it's a direct YouTube link, add it straight as a track (and extract if title given or ready)
       if (/youtu\.?be|youtube\.com/i.test(val)) {
         const newId = `yt-${Date.now()}`;
         const nextNum = notionTracks.length + 1;
-        setNotionTracks((prev) => [
-          ...prev,
-          {
-            id: newId,
-            slug: `n${String(nextNum).padStart(2, "0")}`,
-            title: `YouTube Track ${nextNum}`,
-            artistsLine: "EIN",
-            genre: "Hip-Hop / Type Beat",
-            bpm: 120,
-            musicKey: "-",
-            youtubeUrl: val,
-            notionUrl: "",
-            lyrics: "",
-          },
-        ]);
+        const newTrack: NotionTrackItem = {
+          id: newId,
+          slug: `n${String(nextNum).padStart(2, "0")}`,
+          title: importTitle.trim() || `YouTube Track ${nextNum}`,
+          artistsLine: importArtists.trim() || "EIN",
+          genre: "Hip-Hop / Type Beat",
+          bpm: 120,
+          musicKey: "-",
+          youtubeUrl: val,
+          audioUrl: "",
+          notionUrl: "",
+          lyrics: "",
+        };
+        setNotionTracks((prev) => [...prev, newTrack]);
         setNotionOpenIdx(notionTracks.length);
         setImportUrl("");
+        setImportTitle("");
+        setImportArtists("");
+        if (canExtract) {
+          void handleDownloadYoutubeMp3(newTrack, val);
+        }
+        return;
+      }
+
+      // Direct audio URL (.mp3, .wav, .m4a, etc.)
+      if (
+        /\.(mp3|wav|m4a|aac|flac|ogg)(\?|$)/i.test(val) ||
+        /prod-files-secure\.s3\./i.test(val)
+      ) {
+        const newId = `audio-${Date.now()}`;
+        const nextNum = notionTracks.length + 1;
+        const newTrack: NotionTrackItem = {
+          id: newId,
+          slug: `n${String(nextNum).padStart(2, "0")}`,
+          title: importTitle.trim() || `Audio Track ${nextNum}`,
+          artistsLine: importArtists.trim() || "EIN",
+          genre: "Hip-Hop / Type Beat",
+          bpm: 120,
+          musicKey: "-",
+          youtubeUrl: "",
+          audioUrl: val,
+          notionUrl: "",
+          lyrics: "",
+        };
+        setNotionTracks((prev) => [...prev, newTrack]);
+        setNotionOpenIdx(notionTracks.length);
+        setImportUrl("");
+        setImportTitle("");
+        setImportArtists("");
+        void handleDownloadYoutubeMp3(newTrack, val);
         return;
       }
 
@@ -343,6 +399,8 @@ export default function SoundCloudPlaylistClient() {
           bpm: number;
           musicKey: string;
           lyrics: string;
+          youtubeUrl?: string;
+          audioUrl?: string;
         }>;
         rawLines?: string[];
         error?: string;
@@ -357,12 +415,13 @@ export default function SoundCloudPlaylistClient() {
       const added: NotionTrackItem[] = (data.tracks ?? []).map((t, i) => ({
         id: `notion-${Date.now()}-${i}`,
         slug: `n${String(notionTracks.length + i + 1).padStart(2, "0")}`,
-        title: t.title || data.pageTitle || "Notion Track",
-        artistsLine: t.artistsLine || "EIN",
+        title: (i === 0 && importTitle.trim()) || t.title || data.pageTitle || "Notion Track",
+        artistsLine: (i === 0 && importArtists.trim()) || t.artistsLine || "EIN",
         genre: t.genre || "Hip-Hop",
         bpm: t.bpm || 120,
         musicKey: t.musicKey || "-",
-        youtubeUrl: firstYt || "",
+        youtubeUrl: t.youtubeUrl || firstYt || "",
+        audioUrl: t.audioUrl || "",
         notionUrl: val,
         lyrics: t.lyrics || "",
       }));
@@ -370,8 +429,15 @@ export default function SoundCloudPlaylistClient() {
       if (added.length > 0) {
         setNotionTracks((prev) => [...prev, ...added]);
         setNotionOpenIdx(notionTracks.length);
+        for (const item of added) {
+          if (item.audioUrl) {
+            void handleDownloadYoutubeMp3(item, item.audioUrl);
+          }
+        }
       }
       setImportUrl("");
+      setImportTitle("");
+      setImportArtists("");
     } catch (err) {
       setImportError(err instanceof Error ? err.message : "불러오기 실패");
     } finally {
@@ -434,9 +500,20 @@ export default function SoundCloudPlaylistClient() {
 
             {/* Playlist Title & Meta */}
             <div className="space-y-3">
+              {showBackToHub && (
+                <div>
+                  <Link
+                    href="/"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700/80 bg-zinc-900/80 px-3 py-1 text-xs font-medium text-zinc-300 transition hover:border-[#ff5500] hover:text-white"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    archy 메인 허브
+                  </Link>
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
                 <span className="rounded bg-[#ff5500]/20 px-2 py-0.5 text-[#ff6a1a]">
-                  einarch · SoundCloud &amp; Archive
+                  {epTitle ? `archy EP · ${epTitle}` : "einarch · SoundCloud & Archive"}
                 </span>
                 <span>·</span>
                 <span>{ORIGINAL_CEREMONY_TRACKS.length} Ceremony</span>
@@ -465,7 +542,7 @@ export default function SoundCloudPlaylistClient() {
                       id={`${uid}-playlist-title`}
                       className="text-2xl font-bold tracking-tight text-white sm:text-3xl"
                     >
-                      {ORIGINAL_CEREMONY_PLAYLIST.title}
+                      {epTitle || ORIGINAL_CEREMONY_PLAYLIST.title}
                     </h1>
                     <CopyFieldButton
                       targetId={`${uid}-playlist-title`}
@@ -598,22 +675,36 @@ export default function SoundCloudPlaylistClient() {
                 </div>
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-2 sm:flex-row">
                 <input
                   type="url"
                   value={importUrl}
                   onChange={(e) => setImportUrl(e.target.value)}
-                  placeholder="노션 페이지 링크 또는 유튜브 링크 붙여넣기..."
-                  className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-[#ff5500] focus:outline-none"
+                  placeholder="유튜브 / 노션 페이지 / 오디오(.mp3) 링크 붙여넣기..."
+                  className="min-h-[42px] flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-[#ff5500] focus:outline-none sm:text-xs"
+                />
+                <input
+                  type="text"
+                  value={importTitle}
+                  onChange={(e) => setImportTitle(e.target.value)}
+                  placeholder="트랙 제목 (선택)"
+                  className="min-h-[42px] rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-[#ff5500] focus:outline-none sm:w-44 sm:text-xs"
+                />
+                <input
+                  type="text"
+                  value={importArtists}
+                  onChange={(e) => setImportArtists(e.target.value)}
+                  placeholder="아티스트 (기본 EIN)"
+                  className="min-h-[42px] rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-[#ff5500] focus:outline-none sm:w-36 sm:text-xs"
                 />
                 <button
                   type="button"
                   disabled={importing || !importUrl.trim()}
                   onClick={handleImportLink}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 px-4 py-2 text-xs font-bold text-white hover:border-[#ff5500] hover:bg-[#ff5500] disabled:opacity-40"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 px-4 py-2 text-xs font-bold text-white hover:border-[#ff5500] hover:bg-[#ff5500] disabled:opacity-40"
                 >
                   {importing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  추가하기
+                  추가 &amp; 저장
                 </button>
               </div>
 
@@ -741,21 +832,33 @@ export default function SoundCloudPlaylistClient() {
 
                         <button
                           type="button"
-                          disabled={!canExtract || isDownloading || !track.youtubeUrl.trim()}
+                          disabled={
+                            isDownloading ||
+                            (!track.youtubeUrl.trim() && !track.audioUrl?.trim()) ||
+                            (!!track.youtubeUrl.trim() && !canExtract && !track.audioUrl?.trim())
+                          }
                           onClick={() => handleDownloadYoutubeMp3(track)}
                           className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-[11px] font-bold text-zinc-200 hover:border-[#ff5500] hover:bg-[#ff5500] hover:text-white disabled:opacity-40"
                           title={
-                            canExtract
+                            track.youtubeUrl.trim()
                               ? "유튜브에서 초고음질 320kbps MP3 추출"
-                              : "서버에 yt-dlp/ffmpeg가 필요합니다"
+                              : "오디오 링크를 320kbps MP3로 저장"
                           }
                         >
                           {isDownloading ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
+                          ) : track.youtubeUrl.trim() ? (
                             <Youtube className="h-3.5 w-3.5 text-rose-400" />
+                          ) : (
+                            <Music className="h-3.5 w-3.5 text-[#ff6a1a]" />
                           )}
-                          <span>{matchedFile ? "재추출" : "320k 추출"}</span>
+                          <span>
+                            {matchedFile
+                              ? "재저장"
+                              : track.youtubeUrl.trim()
+                                ? "320k 추출"
+                                : "오디오 저장"}
+                          </span>
                         </button>
 
                         {matchedFile && (
@@ -871,8 +974,8 @@ export default function SoundCloudPlaylistClient() {
                           </div>
                         </div>
 
-                        {/* YouTube & Notion Links */}
-                        <div className="grid gap-3 sm:grid-cols-2">
+                        {/* YouTube, Audio File & Notion Links */}
+                        <div className="grid gap-3 sm:grid-cols-3">
                           <div className="flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
                             <Youtube className="h-4 w-4 shrink-0 text-rose-400" />
                             <input
@@ -889,6 +992,31 @@ export default function SoundCloudPlaylistClient() {
                             {track.youtubeUrl && (
                               <a
                                 href={track.youtubeUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-zinc-400 hover:text-white"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </a>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
+                            <Music className="h-4 w-4 shrink-0 text-[#ff6a1a]" />
+                            <input
+                              type="url"
+                              value={track.audioUrl ?? ""}
+                              onChange={(e) =>
+                                updateNotionTrack(track.id, {
+                                  audioUrl: e.target.value,
+                                })
+                              }
+                              placeholder="오디오 파일 URL (노션/MP3)"
+                              className="min-w-0 flex-1 bg-transparent text-xs text-zinc-200 focus:outline-none"
+                            />
+                            {track.audioUrl && (
+                              <a
+                                href={track.audioUrl}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="text-zinc-400 hover:text-white"

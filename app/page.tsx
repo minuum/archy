@@ -1,5 +1,5 @@
-import SoundCloudPlaylistClient from "./original-ceremony/SoundCloudPlaylistClient";
+import ArchyHubClient from "./ArchyHubClient";
 
 export default function HomePage() {
-  return <SoundCloudPlaylistClient />;
+  return <ArchyHubClient />;
 }

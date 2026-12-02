@@ -7,6 +7,7 @@ export interface NotionTrackItem {
   bpm: number;
   musicKey: string;
   youtubeUrl: string;
+  audioUrl?: string;
   notionUrl: string;
   lyrics: string;
   downloadedFile?: string;
@@ -84,5 +85,19 @@ export const INITIAL_NOTION_TRACKS: NotionTrackItem[] = [
     youtubeUrl: "https://youtu.be/SwMMOSbEgBU",
     notionUrl: "https://app.notion.com/p/DREAM-422690fa4bd780578c0bd041449d0dfa",
     lyrics: "",
+  },
+  {
+    id: "3b1690fa4bd78034bc5be2060c4f11ad",
+    slug: "n07",
+    title: "Karma",
+    artistsLine: "EIN, katari",
+    genre: "Hip-Hop / Type Beat",
+    bpm: 120,
+    musicKey: "-",
+    youtubeUrl: "",
+    audioUrl: "",
+    notionUrl: "https://app.notion.com/p/minuum/Karma-3b1690fa4bd78034bc5be2060c4f11ad",
+    lyrics: "What Else\nWhat Else\nWhat Else\nWhat Else",
+    downloadedFile: "Karma.mp3",
   },
 ];

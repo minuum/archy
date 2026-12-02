@@ -7,6 +7,43 @@ interface ParsedTrackCandidate {
   bpm: number;
   musicKey: string;
   lyrics: string;
+  youtubeUrl?: string;
+  audioUrl?: string;
+}
+
+const RAP_NAME_MAP: Record<string, string> = {
+  이민우: "EIN",
+  이지연: "Leejibye",
+  김수아: "Cucumberkim",
+  이용륜: "7297",
+  안지우: "지우 안",
+  황주호: "katari",
+  남현준: "현준남",
+  송유담: "YD",
+  문규현: "한규현",
+};
+
+function mapArtistsList(names: string[]): string {
+  const mapped = names
+    .map((n) => RAP_NAME_MAP[n.trim()] || n.trim())
+    .filter(Boolean);
+  if (!mapped.includes("EIN")) mapped.unshift("EIN");
+  else {
+    const rest = mapped.filter((m) => m !== "EIN");
+    return ["EIN", ...rest].join(", ");
+  }
+  return Array.from(new Set(mapped)).join(", ");
+}
+
+function isYoutubeLink(url: string): boolean {
+  return /https?:\/\/(www\.)?(youtu\.be|youtube\.com)\//i.test(url);
+}
+
+function isAudioLink(url: string): boolean {
+  return (
+    /\.(mp3|wav|m4a|aac|flac|ogg)(\?|$)/i.test(url) ||
+    /prod-files-secure\.s3\.|amazonaws\.com\/.*\.(mp3|wav|m4a|aac|flac|ogg)/i.test(url)
+  );
 }
 
 function extractNotionPageId(input: string): string | null {
@@ -144,33 +181,103 @@ export async function POST(req: NextRequest) {
 
       if (pageRes.ok && blocksRes.ok) {
         const pageJson = (await pageRes.json()) as {
-          properties?: Record<string, { type?: string; title?: unknown[] }>;
+          properties?: Record<
+            string,
+            {
+              type?: string;
+              title?: unknown[];
+              multi_select?: Array<{ name?: string }>;
+              url?: string | null;
+            }
+          >;
         };
         const blocksJson = (await blocksRes.json()) as {
           results?: Array<{ type: string; [key: string]: unknown }>;
         };
 
         let pageTitle = "Notion Page";
-        for (const prop of Object.values(pageJson.properties ?? {})) {
+        const withNames: string[] = [];
+        const genreNames: string[] = [];
+        let propYoutubeUrl = "";
+        let propAudioUrl = "";
+
+        for (const [propName, prop] of Object.entries(pageJson.properties ?? {})) {
           if (prop?.type === "title" && Array.isArray(prop.title)) {
             pageTitle = richTextToPlain(prop.title) || pageTitle;
-            break;
+          } else if (prop?.type === "multi_select" && Array.isArray(prop.multi_select)) {
+            if (/with|feat|아티스트|참여/i.test(propName)) {
+              for (const item of prop.multi_select) {
+                if (item.name) withNames.push(item.name);
+              }
+            } else if (/장르|genre/i.test(propName)) {
+              for (const item of prop.multi_select) {
+                if (item.name) genreNames.push(item.name);
+              }
+            }
+          } else if (prop?.type === "url" && prop.url) {
+            if (isYoutubeLink(prop.url) && !propYoutubeUrl) propYoutubeUrl = prop.url;
+            else if (isAudioLink(prop.url) && !propAudioUrl) propAudioUrl = prop.url;
           }
         }
 
         const lines: string[] = [];
+        const audioUrls: string[] = propAudioUrl ? [propAudioUrl] : [];
+        const youtubeUrls: string[] = propYoutubeUrl ? [propYoutubeUrl] : [];
+
         for (const block of blocksJson.results ?? []) {
-          const content = block[block.type] as { rich_text?: unknown[] } | undefined;
+          const content = block[block.type] as
+            | {
+                rich_text?: unknown[];
+                type?: string;
+                file?: { url?: string };
+                external?: { url?: string };
+                url?: string;
+              }
+            | undefined;
+
           if (content?.rich_text) {
-            lines.push(richTextToPlain(content.rich_text));
+            const txt = richTextToPlain(content.rich_text);
+            lines.push(txt);
+            const urlMatch = txt.match(/https?:\/\/\S+/i);
+            if (urlMatch) {
+              if (isYoutubeLink(urlMatch[0])) youtubeUrls.push(urlMatch[0]);
+              else if (isAudioLink(urlMatch[0])) audioUrls.push(urlMatch[0]);
+            }
+          }
+
+          if (block.type === "audio" || block.type === "file") {
+            const mediaUrl = content?.file?.url || content?.external?.url;
+            if (mediaUrl) audioUrls.push(mediaUrl);
+          } else if (
+            (block.type === "video" ||
+              block.type === "embed" ||
+              block.type === "bookmark") &&
+            (content?.url || content?.external?.url)
+          ) {
+            const linkUrl = content?.url || content?.external?.url || "";
+            if (isYoutubeLink(linkUrl)) youtubeUrls.push(linkUrl);
+            else if (isAudioLink(linkUrl)) audioUrls.push(linkUrl);
           }
         }
+
+        const parsedTracks = parseLinesToTracks(pageTitle, lines).map((t, idx) => ({
+          ...t,
+          artistsLine:
+            withNames.length > 0 && t.artistsLine === "EIN"
+              ? mapArtistsList(withNames)
+              : t.artistsLine,
+          genre: genreNames.length > 0 ? genreNames.join(" / ") : t.genre,
+          youtubeUrl: youtubeUrls[idx] || youtubeUrls[0] || "",
+          audioUrl: audioUrls[idx] || audioUrls[0] || "",
+        }));
 
         return NextResponse.json({
           source: "notion-api",
           pageTitle,
-          tracks: parseLinesToTracks(pageTitle, lines),
+          tracks: parsedTracks,
           rawLines: lines,
+          audioUrls,
+          youtubeUrls,
         });
       }
     }
@@ -205,7 +312,8 @@ export async function POST(req: NextRequest) {
           {
             value?: {
               type?: string;
-              properties?: { title?: unknown[] };
+              properties?: { title?: unknown[]; source?: unknown[] };
+              format?: { display_source?: string };
             };
           }
         >;
@@ -218,7 +326,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "비공개 노션 페이지입니다. 노션에서 '웹에 게시'를 켜거나, 채팅으로 노션 링크를 주시면 바로 불러와 드릴게요.",
+            "비공개 노션 페이지입니다. 노션에서 '웹에 게시'를 켜거나, Render 환경변수에 NOTION_TOKEN을 추가해 주세요.",
         },
         { status: 403 }
       );
@@ -226,19 +334,50 @@ export async function POST(req: NextRequest) {
 
     const pageTitle = richTextToPlain(rootVal.properties?.title) || "Notion Page";
     const lines: string[] = [];
+    const audioUrls: string[] = [];
+    const youtubeUrls: string[] = [];
+
     for (const [id, entry] of Object.entries(blocks)) {
       if (id === pageId) continue;
       const val = entry?.value;
-      if (!val?.properties?.title) continue;
-      const text = richTextToPlain(val.properties.title);
-      if (text) lines.push(text);
+      if (!val) continue;
+
+      if (val.properties?.title) {
+        const text = richTextToPlain(val.properties.title);
+        if (text) {
+          lines.push(text);
+          const urlMatch = text.match(/https?:\/\/\S+/i);
+          if (urlMatch) {
+            if (isYoutubeLink(urlMatch[0])) youtubeUrls.push(urlMatch[0]);
+            else if (isAudioLink(urlMatch[0])) audioUrls.push(urlMatch[0]);
+          }
+        }
+      }
+
+      const sourceUrl =
+        val.format?.display_source || richTextToPlain(val.properties?.source);
+      if (sourceUrl && /^https?:\/\//i.test(sourceUrl)) {
+        if (val.type === "audio" || val.type === "file" || isAudioLink(sourceUrl)) {
+          audioUrls.push(sourceUrl);
+        } else if (isYoutubeLink(sourceUrl)) {
+          youtubeUrls.push(sourceUrl);
+        }
+      }
     }
+
+    const parsedTracks = parseLinesToTracks(pageTitle, lines).map((t, idx) => ({
+      ...t,
+      youtubeUrl: youtubeUrls[idx] || youtubeUrls[0] || "",
+      audioUrl: audioUrls[idx] || audioUrls[0] || "",
+    }));
 
     return NextResponse.json({
       source: "notion-public",
       pageTitle,
-      tracks: parseLinesToTracks(pageTitle, lines),
+      tracks: parsedTracks,
       rawLines: lines,
+      audioUrls,
+      youtubeUrls,
     });
   } catch (err) {
     return NextResponse.json(
