@@ -478,15 +478,27 @@ export default function SoundCloudPlaylistClient({
   const currentPlayerTrack: CeremonyTrack = ORIGINAL_CEREMONY_TRACKS[0];
 
   return (
-    <div className="min-h-screen bg-[#111113] text-zinc-100 pb-28">
+    <div className="min-h-screen bg-[#121212] text-white pb-28">
       <audio ref={audioRef} preload="metadata" />
 
-      {/* Top Header: Clean EP Studio Header OR Original Ceremony Hero */}
+      {/* Top Header: Spotify-style Atmospheric EP Hero OR Original Ceremony Hero */}
       {isEpMode ? (
-        <header className="relative overflow-hidden border-b border-zinc-800 bg-gradient-to-br from-[#231512] via-[#151518] to-[#0d0d0f]">
-          <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
-            <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-              <div className="relative h-32 w-32 shrink-0 overflow-hidden rounded-xl border border-zinc-700/80 bg-zinc-900 shadow-2xl sm:h-36 sm:w-36">
+        <header className="relative overflow-hidden bg-gradient-to-b from-[#542820]/70 via-[#1b1a26]/90 to-[#121212]">
+          <div className="mx-auto max-w-5xl px-4 pt-6 pb-8 sm:px-6">
+            {showBackToHub && (
+              <div className="mb-5">
+                <Link
+                  href="/"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-black/40 px-3.5 py-1.5 text-xs font-semibold text-zinc-200 ring-1 ring-white/10 backdrop-blur transition hover:bg-black/60 hover:text-white"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  archy 홈
+                </Link>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-6 sm:flex-row sm:items-end">
+              <div className="relative h-44 w-44 shrink-0 overflow-hidden rounded-lg bg-[#242424] shadow-[0_16px_48px_rgba(0,0,0,0.65)] sm:h-48 sm:w-48">
                 <img
                   src="/covers/next-ep-cover.jpg"
                   alt={resolvedEpTitle}
@@ -495,43 +507,53 @@ export default function SoundCloudPlaylistClient({
                 <a
                   href="/covers/next-ep-cover.jpg"
                   download={`${resolvedEpTitle.replace(/[\\/:*?"<>|]/g, "_")}_cover.jpg`}
-                  className="absolute bottom-2 right-2 rounded-md bg-black/75 p-1.5 text-zinc-200 backdrop-blur transition hover:bg-[#ff5500] hover:text-white"
+                  className="absolute bottom-2.5 right-2.5 rounded-full bg-black/75 p-2 text-zinc-200 backdrop-blur transition hover:bg-[#1DB954] hover:text-black"
                   title="임시 앨범 커버 다운로드"
                 >
                   <Download className="h-3.5 w-3.5" />
                 </a>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  {showBackToHub && (
-                    <Link
-                      href="/"
-                      className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700/80 bg-zinc-900/80 px-3 py-1 text-xs font-medium text-zinc-300 transition hover:border-[#ff5500] hover:text-white"
-                    >
-                      <ArrowLeft className="h-3.5 w-3.5" />
-                      archy 메인 허브
-                    </Link>
-                  )}
-                  <span className="rounded bg-[#ff5500]/20 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#ff6a1a]">
+                  <span className="text-[11px] font-bold uppercase tracking-widest text-white/90">
                     EP Workspace
                   </span>
-                  <span className="font-mono text-xs text-zinc-400">
-                    {notionTracks.length} Tracks
-                  </span>
                 </div>
-                <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
                   {resolvedEpTitle}
                 </h1>
-                <p className="text-xs text-zinc-400 sm:text-sm">
+                <p className="text-xs text-[#b3b3b3] sm:text-sm">
                   {resolvedEpSubtitle}
                 </p>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const firstPlayable = notionTracks.findIndex((t) =>
+                        Boolean(getMatchedDownloadedFile(t))
+                      );
+                      if (firstPlayable >= 0) togglePlayNotion(firstPlayable);
+                    }}
+                    aria-label={isPlaying ? "일시정지" : "재생"}
+                    className="flex h-12 w-12 items-center justify-center rounded-full bg-[#1DB954] text-black shadow-xl transition hover:scale-105 hover:bg-[#1ed760]"
+                  >
+                    {isPlaying && playingAudio?.source === "notion" ? (
+                      <Pause className="h-5 w-5 fill-current" />
+                    ) : (
+                      <Play className="ml-0.5 h-5 w-5 fill-current" />
+                    )}
+                  </button>
+                  <span className="text-xs font-semibold text-zinc-300">
+                    EIN · <span className="font-mono">{notionTracks.length}</span> songs
+                  </span>
+                </div>
               </div>
             </div>
           </div>
         </header>
       ) : (
-        <header className="relative overflow-hidden border-b border-zinc-800 bg-gradient-to-br from-[#2a1810] via-[#18181b] to-[#111113]">
+        <header className="relative overflow-hidden bg-gradient-to-b from-[#3b2a1e]/75 via-[#181818]/90 to-[#121212]">
         <div className="mx-auto max-w-5xl px-6 py-8">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
             {/* Cover Art */}
@@ -1365,7 +1387,7 @@ export default function SoundCloudPlaylistClient({
       </main>
 
       {/* Bottom Sticky Audio Player Bar */}
-      <footer className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-800 bg-zinc-950/95 px-6 py-3 backdrop-blur">
+      <footer className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#000000]/95 px-4 py-3 backdrop-blur-lg sm:px-6">
         <div className="mx-auto flex max-w-5xl items-center gap-4">
           <div className="flex items-center gap-2">
             <button
@@ -1381,7 +1403,7 @@ export default function SoundCloudPlaylistClient({
                 }
               }}
               aria-label="이전 곡"
-              className="p-1.5 text-zinc-400 hover:text-white"
+              className="p-1.5 text-[#b3b3b3] hover:text-white"
             >
               <SkipBack className="h-4 w-4" />
             </button>
@@ -1395,7 +1417,7 @@ export default function SoundCloudPlaylistClient({
                 }
               }}
               aria-label={isPlaying ? "일시정지" : "재생"}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#ff5500] text-white hover:bg-[#ff6a1a]"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-black transition hover:scale-105"
             >
               {isPlaying ? (
                 <Pause className="h-4 w-4 fill-current" />
@@ -1415,7 +1437,7 @@ export default function SoundCloudPlaylistClient({
                 }
               }}
               aria-label="다음 곡"
-              className="p-1.5 text-zinc-400 hover:text-white"
+              className="p-1.5 text-[#b3b3b3] hover:text-white"
             >
               <SkipForward className="h-4 w-4" />
             </button>
@@ -1428,7 +1450,7 @@ export default function SoundCloudPlaylistClient({
                   ? `${playingAudio.title} — ${playingAudio.artistsLine}`
                   : `${currentPlayerTrack.slug}. ${currentPlayerTrack.title} — ${currentPlayerTrack.artistsLine}`}
               </span>
-              <span className="shrink-0 font-mono text-zinc-400">
+              <span className="shrink-0 font-mono text-[#b3b3b3]">
                 {formatTime(currentTime)} /{" "}
                 {formatTime(
                   duration || playingAudio?.fallbackDur || currentPlayerTrack.durationSec
@@ -1444,11 +1466,11 @@ export default function SoundCloudPlaylistClient({
               value={currentTime}
               onChange={handleSeek}
               aria-label="재생 위치"
-              className="h-1.5 w-full cursor-pointer accent-[#ff5500]"
+              className="h-1 w-full cursor-pointer accent-[#1DB954]"
             />
           </div>
 
-          <Volume2 className="hidden h-4 w-4 shrink-0 text-zinc-500 sm:block" />
+          <Volume2 className="hidden h-4 w-4 shrink-0 text-[#b3b3b3] sm:block" />
         </div>
       </footer>
     </div>

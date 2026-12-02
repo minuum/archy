@@ -9,11 +9,11 @@
 }
 
 @font-face {
-  font-family: "Space Grotesk";
-  font-weight: 700;
+  font-family: "Plus Jakarta Sans";
+  font-weight: 800;
   font-style: normal;
   font-display: swap;
-  src: url("/fonts/SpaceGrotesk-Bold.woff2") format("woff2");
+  src: url("/fonts/PlusJakartaSans-ExtraBold.woff2") format("woff2");
 }
 
 @font-face {
@@ -26,13 +26,13 @@
 
 @theme {
   --font-sans: "Pretendard Variable", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-display: "Space Grotesk", "Pretendard Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Pretendard Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 :root {
-  --background: #0d0d0f;
-  --foreground: #f4f4f5;
+  --background: #121212;
+  --foreground: #ffffff;
 }
 
 body {
@@ -45,7 +45,7 @@ body {
 
 h1, h2, h3 {
   font-family: var(--font-display);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
 }
 
 @layer base {

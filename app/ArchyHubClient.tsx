@@ -3,16 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  ArrowRight,
   CheckCircle2,
   Disc3,
   FolderPlus,
   Loader2,
-  Music,
+  Play,
   Plus,
   Sparkles,
   Trash2,
-  Youtube,
 } from "lucide-react";
 import { INITIAL_NOTION_TRACKS, type NotionTrackItem } from "@/lib/notionTracksData";
 import { ORIGINAL_CEREMONY_TRACKS } from "@/lib/originalCeremonyData";
@@ -207,7 +205,6 @@ export default function ArchyHubClient() {
           },
         ];
       } else {
-        // Notion page import
         const res = await fetch("/api/original-ceremony/notion", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -233,7 +230,8 @@ export default function ArchyHubClient() {
         newTracks = (data.tracks ?? []).map((t, i) => ({
           id: `notion-${Date.now()}-${i}`,
           slug: `n${String(nextNum + i).padStart(2, "0")}`,
-          title: (i === 0 && quickTitle.trim()) || t.title || data.pageTitle || "Notion Track",
+          title:
+            (i === 0 && quickTitle.trim()) || t.title || data.pageTitle || "Notion Track",
           artistsLine: (i === 0 && quickArtists.trim()) || t.artistsLine || "EIN",
           genre: t.genre || "Hip-Hop",
           bpm: t.bpm || 120,
@@ -249,7 +247,6 @@ export default function ArchyHubClient() {
         throw new Error("추가할 트랙을 찾지 못했습니다.");
       }
 
-      // Auto-extract / save audio if URL present and server supports it
       for (const t of newTracks) {
         const mediaUrl = t.youtubeUrl || t.audioUrl;
         if (mediaUrl && (canExtract || t.audioUrl)) {
@@ -283,47 +280,46 @@ export default function ArchyHubClient() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0d0d0f] text-zinc-100">
-      {/* Header */}
-      <header className="border-b border-zinc-800/80 bg-gradient-to-b from-[#1f130d] to-[#0d0d0f]">
-        <div className="mx-auto max-w-5xl px-4 py-7 sm:px-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-1.5">
+    <div className="min-h-screen bg-[#121212] text-white">
+      {/* Spotify-style Atmospheric Header */}
+      <header className="bg-gradient-to-b from-[#1f422e]/65 via-[#181818]/90 to-[#121212] pt-6 pb-4">
+        <div className="mx-auto max-w-6xl px-4 sm:px-8">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+            <div className="space-y-2.5">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ff5500]/20 px-2.5 py-0.5 text-xs font-bold text-[#ff6a1a]">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1DB954] px-3 py-1 text-xs font-extrabold tracking-tight text-black">
                   <Disc3 className="h-3.5 w-3.5" />
                   archy
                 </span>
-                <span className="rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-0.5 text-[11px] text-zinc-400">
-                  {firebaseConnected ? "Firebase Storage 연결됨" : "로컬/스토리지"}
+                <span className="rounded-full bg-white/10 px-3 py-1 text-[11px] font-medium text-zinc-200 backdrop-blur">
+                  {firebaseConnected ? "Firebase Cloud Sync" : "Local Archive"}
                 </span>
-                <span className="rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-0.5 text-[11px] text-zinc-400">
-                  {canExtract ? "yt-dlp 320k 활성" : "추출 비활성"}
+                <span className="rounded-full bg-white/10 px-3 py-1 text-[11px] font-medium text-zinc-200 backdrop-blur">
+                  {canExtract ? "320kbps MP3 Ready" : "Player Mode"}
                 </span>
               </div>
-              <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                EIN Music Archive &amp; EP Studio
+              <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
+                EIN Music Studio
               </h1>
-              <p className="text-xs text-zinc-400 sm:text-sm">
-                발매 완료된 앨범 관리부터 새 EP 트랙 세팅, 유튜브 320kbps MP3 추출, 노션 오디오 연동까지 한 곳에서.
+              <p className="text-xs text-[#b3b3b3] sm:text-sm">
+                EP · 싱글 작업실, 유튜브 320kbps MP3 추출, 노션 오디오 연동 및 사운드클라우드 아카이브
               </p>
             </div>
 
             <button
               type="button"
               onClick={() => setShowCreate((v) => !v)}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#ff5500] px-4 py-2.5 text-sm font-bold text-white shadow-lg transition hover:bg-[#ff6a1a]"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-full bg-[#1DB954] px-6 py-2.5 text-sm font-bold text-black shadow-xl transition hover:scale-[1.02] hover:bg-[#1ed760]"
             >
               <FolderPlus className="h-4 w-4" />
-              새 EP / 앨범 만들기
+              새 EP 만들기
             </button>
           </div>
 
-          {/* Create EP Drawer */}
           {showCreate && (
             <form
               onSubmit={handleCreateEp}
-              className="mt-5 grid gap-3 rounded-xl border border-zinc-800 bg-zinc-900/80 p-4 sm:grid-cols-4"
+              className="mt-6 grid gap-3 rounded-2xl bg-[#181818] p-4 ring-1 ring-white/10 sm:grid-cols-4"
             >
               <input
                 type="text"
@@ -331,14 +327,14 @@ export default function ArchyHubClient() {
                 value={newEpTitle}
                 onChange={(e) => setNewEpTitle(e.target.value)}
                 placeholder="EP / 앨범 이름 (예: KaMiTaRiuM 2)"
-                className="min-h-[42px] rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-sm text-white placeholder:text-zinc-500 focus:border-[#ff5500] focus:outline-none sm:col-span-2"
+                className="min-h-[44px] rounded-lg bg-[#242424] px-3.5 text-sm text-white placeholder:text-[#727272] focus:outline-none focus:ring-2 focus:ring-[#1DB954] sm:col-span-2"
               />
               <input
                 type="text"
                 value={newEpSubtitle}
                 onChange={(e) => setNewEpSubtitle(e.target.value)}
                 placeholder="한 줄 메모 (선택)"
-                className="min-h-[42px] rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-sm text-white placeholder:text-zinc-500 focus:border-[#ff5500] focus:outline-none"
+                className="min-h-[44px] rounded-lg bg-[#242424] px-3.5 text-sm text-white placeholder:text-[#727272] focus:outline-none focus:ring-2 focus:ring-[#1DB954]"
               />
               <div className="flex gap-2">
                 <input
@@ -346,11 +342,11 @@ export default function ArchyHubClient() {
                   value={newEpYear}
                   onChange={(e) => setNewEpYear(e.target.value)}
                   placeholder="연도"
-                  className="min-h-[42px] w-20 rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-sm text-white focus:border-[#ff5500] focus:outline-none"
+                  className="min-h-[44px] w-20 rounded-lg bg-[#242424] px-3 text-sm text-white focus:outline-none focus:ring-2 focus:ring-[#1DB954]"
                 />
                 <button
                   type="submit"
-                  className="min-h-[42px] flex-1 rounded-lg bg-[#ff5500] px-4 text-sm font-bold text-white hover:bg-[#ff6a1a]"
+                  className="min-h-[44px] flex-1 rounded-full bg-[#1DB954] px-4 text-sm font-bold text-black hover:bg-[#1ed760]"
                 >
                   생성
                 </button>
@@ -360,18 +356,18 @@ export default function ArchyHubClient() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-8 px-4 py-7 sm:px-6">
+      <main className="mx-auto max-w-6xl space-y-10 px-4 py-6 sm:px-8">
         {/* Quick Mobile-Friendly Link Importer */}
-        <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-3">
+        <section className="rounded-2xl bg-[#181818] p-4 ring-1 ring-white/5 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-zinc-200">
-              <Sparkles className="h-4 w-4 text-[#ff6a1a]" />
+              <Sparkles className="h-4 w-4 text-[#1DB954]" />
               빠른 트랙 추가 (유튜브 · 노션 · 오디오 URL)
             </div>
             <select
               value={targetEpId}
               onChange={(e) => setTargetEpId(e.target.value)}
-              className="min-h-[36px] rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-xs font-semibold text-zinc-200 focus:border-[#ff5500] focus:outline-none"
+              className="min-h-[36px] rounded-full bg-[#242424] px-3.5 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-[#1DB954]"
             >
               {eps.map((ep) => (
                 <option key={ep.id} value={ep.id}>
@@ -381,115 +377,107 @@ export default function ArchyHubClient() {
             </select>
           </div>
 
-          <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="flex flex-col gap-2.5 sm:flex-row">
             <input
               type="url"
               value={quickUrl}
               onChange={(e) => setQuickUrl(e.target.value)}
               placeholder="유튜브 / 노션 페이지 / MP3 링크 붙여넣기..."
-              className="min-h-[44px] flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-sm text-white placeholder:text-zinc-500 focus:border-[#ff5500] focus:outline-none"
+              className="min-h-[44px] flex-1 rounded-lg bg-[#242424] px-3.5 text-sm text-white placeholder:text-[#727272] focus:outline-none focus:ring-2 focus:ring-[#1DB954]"
             />
             <input
               type="text"
               value={quickTitle}
               onChange={(e) => setQuickTitle(e.target.value)}
               placeholder="곡 제목 (선택)"
-              className="min-h-[44px] rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-sm text-white placeholder:text-zinc-500 focus:border-[#ff5500] focus:outline-none sm:w-44"
+              className="min-h-[44px] rounded-lg bg-[#242424] px-3.5 text-sm text-white placeholder:text-[#727272] focus:outline-none focus:ring-2 focus:ring-[#1DB954] sm:w-44"
             />
             <input
               type="text"
               value={quickArtists}
               onChange={(e) => setQuickArtists(e.target.value)}
               placeholder="아티스트 (기본 EIN)"
-              className="min-h-[44px] rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-sm text-white placeholder:text-zinc-500 focus:border-[#ff5500] focus:outline-none sm:w-36"
+              className="min-h-[44px] rounded-lg bg-[#242424] px-3.5 text-sm text-white placeholder:text-[#727272] focus:outline-none focus:ring-2 focus:ring-[#1DB954] sm:w-36"
             />
             <button
               type="button"
               disabled={quickBusy || !quickUrl.trim()}
               onClick={handleQuickAdd}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-[#ff5500] px-4 text-sm font-bold text-white hover:bg-[#ff6a1a] disabled:opacity-40"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#1DB954] px-5 text-sm font-bold text-black transition hover:bg-[#1ed760] disabled:opacity-40"
             >
               {quickBusy ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <Plus className="h-4 w-4" />
               )}
-              추가 &amp; 320k 저장
+              추가 &amp; 저장
             </button>
           </div>
 
           {quickErr && <p className="text-xs text-rose-400">{quickErr}</p>}
-          {quickMsg && <p className="text-xs font-medium text-emerald-400">{quickMsg}</p>}
+          {quickMsg && <p className="text-xs font-medium text-[#1DB954]">{quickMsg}</p>}
         </section>
 
-        {/* Active / Custom EPs */}
-        <section className="space-y-3">
+        {/* Active / Custom EPs — Spotify Square Card Grid */}
+        <section className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-400">
-              내 EP / 작업실 ({eps.length})
+            <h2 className="text-xl font-bold tracking-tight text-white">
+              작업 중인 EP · 프로젝트
             </h2>
+            <span className="font-mono text-xs text-[#b3b3b3]">{eps.length} PROJECTS</span>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
             {eps.map((ep) => {
               const count = trackCounts[ep.id] ?? 0;
               return (
                 <div
                   key={ep.id}
-                  className="flex flex-col justify-between rounded-xl border border-zinc-800 bg-zinc-900/70 p-5 transition hover:border-zinc-700"
+                  className="group relative flex flex-col rounded-xl bg-[#181818] p-4 transition duration-200 hover:bg-[#282828]"
                 >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-3">
-                        <img
-                          src="/covers/next-ep-cover.jpg"
-                          alt={ep.title}
-                          className="h-12 w-12 shrink-0 rounded-lg border border-zinc-700/80 object-cover shadow"
-                        />
-                        <div>
-                          <h3 className="font-bold text-white">{ep.title}</h3>
-                          <p className="text-xs text-zinc-400">{ep.subtitle}</p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => cycleEpStatus(ep.id)}
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                          ep.status === "Uploaded"
-                            ? "bg-emerald-500/20 text-emerald-300"
-                            : ep.status === "Ready"
-                              ? "bg-amber-500/20 text-amber-300"
-                              : "bg-zinc-800 text-zinc-300"
-                        }`}
-                        title="클릭해서 상태 변경"
-                      >
-                        {ep.status}
-                      </button>
+                  <Link href={`/ep/${ep.id}`} className="block">
+                    <div className="relative mb-4 aspect-square w-full overflow-hidden rounded-lg bg-[#242424] shadow-xl">
+                      <img
+                        src="/covers/next-ep-cover.jpg"
+                        alt={ep.title}
+                        className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                      />
+                      <span className="absolute bottom-2.5 right-2.5 flex h-12 w-12 translate-y-2 items-center justify-center rounded-full bg-[#1DB954] text-black opacity-0 shadow-2xl transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100">
+                        <Play className="ml-0.5 h-5 w-5 fill-current" />
+                      </span>
                     </div>
+                    <h3 className="truncate text-base font-bold text-white">
+                      {ep.title}
+                    </h3>
+                    <p className="mt-1 line-clamp-1 text-xs text-[#b3b3b3]">
+                      {ep.year} · {count}곡 · {ep.subtitle}
+                    </p>
+                  </Link>
 
-                    <div className="flex items-center gap-3 text-xs text-zinc-400">
-                      <span>EP · {ep.year}</span>
-                      <span>·</span>
-                      <span>{count} Tracks</span>
-                    </div>
-                  </div>
-
-                  <div className="mt-5 flex items-center justify-between gap-2">
-                    <Link
-                      href={`/ep/${ep.id}`}
-                      className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-zinc-800 px-4 text-xs font-bold text-white transition hover:bg-[#ff5500]"
+                  <div className="mt-3 flex items-center justify-between pt-2 border-t border-white/5">
+                    <button
+                      type="button"
+                      onClick={() => cycleEpStatus(ep.id)}
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
+                        ep.status === "Uploaded"
+                          ? "bg-[#1DB954]/20 text-[#1DB954]"
+                          : ep.status === "Ready"
+                            ? "bg-amber-500/20 text-amber-300"
+                            : "bg-white/10 text-zinc-300"
+                      }`}
+                      title="클릭해서 상태 변경"
                     >
-                      워크스페이스 열기
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
+                      {ep.status}
+                    </button>
+
                     {ep.id !== "next-ep" && (
                       <button
                         type="button"
                         onClick={() => deleteEp(ep.id)}
-                        className="inline-flex min-h-[40px] items-center justify-center rounded-lg border border-zinc-800 px-3 text-zinc-400 hover:border-rose-700 hover:text-rose-400"
+                        className="rounded-full p-1.5 text-[#b3b3b3] hover:bg-white/10 hover:text-rose-400"
                         title="EP 삭제"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     )}
                   </div>
@@ -500,39 +488,37 @@ export default function ArchyHubClient() {
         </section>
 
         {/* Published / Archived Releases */}
-        <section className="space-y-3">
-          <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-400">
-            발매 완료 · SoundCloud 아카이브
-          </h2>
+        <section className="space-y-4 pb-8">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-bold tracking-tight text-white">
+              발매 완료 · Discography
+            </h2>
+          </div>
 
-          <div className="flex flex-col gap-4 rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-4">
-              <img
-                src="/api/original-ceremony/cover?variant=album"
-                alt="Original Ceremony"
-                className="h-20 w-20 shrink-0 rounded-lg border border-zinc-700 object-cover"
-              />
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-lg font-bold text-white">Original Ceremony</h3>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
-                    <CheckCircle2 className="h-3 w-3" />
-                    SoundCloud 업로드 완료
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-400">
-                  EIN · EP · 2026-11-14 · {ORIGINAL_CEREMONY_TRACKS.length} Tracks (neighborhood ~ 즐기시지연)
-                </p>
-              </div>
-            </div>
-
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
             <Link
               href="/original-ceremony"
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg border border-zinc-700 bg-zinc-800 px-4 text-xs font-bold text-white transition hover:border-[#ff5500] hover:bg-[#ff5500]"
+              className="group relative flex flex-col rounded-xl bg-[#181818] p-4 transition duration-200 hover:bg-[#282828]"
             >
-              <Music className="h-4 w-4" />
-              Original Ceremony 관리 페이지 열기
-              <ArrowRight className="h-3.5 w-3.5" />
+              <div className="relative mb-4 aspect-square w-full overflow-hidden rounded-lg bg-[#242424] shadow-xl">
+                <img
+                  src="/api/original-ceremony/cover?variant=album"
+                  alt="Original Ceremony"
+                  className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                />
+                <span className="absolute bottom-2.5 right-2.5 flex h-12 w-12 translate-y-2 items-center justify-center rounded-full bg-[#1DB954] text-black opacity-0 shadow-2xl transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100">
+                  <Play className="ml-0.5 h-5 w-5 fill-current" />
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <h3 className="truncate text-base font-bold text-white">
+                  Original Ceremony
+                </h3>
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#1DB954]" />
+              </div>
+              <p className="mt-1 text-xs text-[#b3b3b3]">
+                2026 · EP · {ORIGINAL_CEREMONY_TRACKS.length}곡 · SoundCloud
+              </p>
             </Link>
           </div>
         </section>
