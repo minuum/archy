@@ -54,6 +54,23 @@ function formatTime(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+function formatNowStamp(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function expandMentionTokens(text: string, trackSec: number): string {
+  let out = text;
+  if (/@now\b/i.test(out)) {
+    out = out.replace(/@now\b/gi, formatNowStamp());
+  }
+  if (/@pos\b/i.test(out)) {
+    out = out.replace(/@pos\b/gi, `[${formatTime(trackSec)}]`);
+  }
+  return out;
+}
+
 async function safeReadJson<T>(res: Response): Promise<T> {
   const text = await res.text();
   if (!text.trim()) {
@@ -2491,7 +2508,7 @@ export default function SoundCloudPlaylistClient({
 
                   return (
                     <>
-                      <div className="mb-3 flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-bold uppercase tracking-wider text-white">
                             가사 · 메모장
@@ -2500,17 +2517,73 @@ export default function SoundCloudPlaylistClient({
                             자동 저장
                           </span>
                         </div>
-                        <CopyFieldButton
-                          targetId={`${uid}-studio-lyrics`}
-                          label="가사 복사"
-                        />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const stamp = `${formatNowStamp()} `;
+                              const nextVal = lyricsValue
+                                ? `${lyricsValue}${lyricsValue.endsWith("\n") ? "" : "\n"}${stamp}`
+                                : stamp;
+                              if (activeNotion) {
+                                updateNotionTrack(activeNotion.id, { lyrics: nextVal });
+                              } else if (activeCeremony) {
+                                setCeremonyNotes((prev) => {
+                                  const next = { ...prev, [activeCeremony.slug]: nextVal };
+                                  try {
+                                    localStorage.setItem(
+                                      "archy_ceremony_notes_v1",
+                                      JSON.stringify(next)
+                                    );
+                                  } catch {}
+                                  return next;
+                                });
+                              }
+                            }}
+                            className="rounded-full bg-white/10 px-2.5 py-1 font-mono text-[10px] font-bold text-zinc-200 hover:bg-[#1DB954] hover:text-black"
+                            title="현재 날짜·시간 찍기 (@now)"
+                          >
+                            @now
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const stamp = `[${formatTime(currentTime)}] `;
+                              const nextVal = lyricsValue
+                                ? `${lyricsValue}${lyricsValue.endsWith("\n") ? "" : "\n"}${stamp}`
+                                : stamp;
+                              if (activeNotion) {
+                                updateNotionTrack(activeNotion.id, { lyrics: nextVal });
+                              } else if (activeCeremony) {
+                                setCeremonyNotes((prev) => {
+                                  const next = { ...prev, [activeCeremony.slug]: nextVal };
+                                  try {
+                                    localStorage.setItem(
+                                      "archy_ceremony_notes_v1",
+                                      JSON.stringify(next)
+                                    );
+                                  } catch {}
+                                  return next;
+                                });
+                              }
+                            }}
+                            className="rounded-full bg-white/10 px-2.5 py-1 font-mono text-[10px] font-bold text-[#1DB954] hover:bg-[#1DB954] hover:text-black"
+                            title="현재 곡 재생 위치 찍기 (@pos)"
+                          >
+                            @pos [{formatTime(currentTime)}]
+                          </button>
+                          <CopyFieldButton
+                            targetId={`${uid}-studio-lyrics`}
+                            label="가사 복사"
+                          />
+                        </div>
                       </div>
 
                       <textarea
                         id={`${uid}-studio-lyrics`}
                         value={lyricsValue}
                         onChange={(e) => {
-                          const val = e.target.value;
+                          const val = expandMentionTokens(e.target.value, currentTime);
                           if (activeNotion) {
                             updateNotionTrack(activeNotion.id, { lyrics: val });
                           } else if (activeCeremony) {
@@ -2528,7 +2601,7 @@ export default function SoundCloudPlaylistClient({
                             });
                           }
                         }}
-                        placeholder="박자·플로우·가사를 들으면서 바로 적어보세요 (실시간 자동 저장)..."
+                        placeholder="가사·박자 메모 입력 (@now → 현재 시각, @pos → 곡 재생 위치 자동 변환)"
                         className="w-full flex-1 resize-none rounded-xl bg-white/[0.03] p-3.5 text-sm leading-7 text-zinc-100 placeholder:text-zinc-500 focus:bg-white/[0.06] focus:outline-none focus:ring-1 focus:ring-[#1DB954]"
                       />
                     </>
