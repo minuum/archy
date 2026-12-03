@@ -9,9 +9,11 @@ import {
   ArrowUp,
   ChevronDown,
   ChevronUp,
+  Copy,
   Download,
   ExternalLink,
   Image as ImageIcon,
+  Layers,
   Link2,
   Loader2,
   Music,
@@ -22,6 +24,7 @@ import {
   RotateCcw,
   SkipBack,
   SkipForward,
+  Star,
   Trash2,
   Upload,
   Volume2,
@@ -36,6 +39,7 @@ import {
 import {
   INITIAL_NOTION_TRACKS,
   type NotionTrackItem,
+  type TrackVersion,
 } from "@/lib/notionTracksData";
 import { CopyFieldButton } from "./CopyFieldButton";
 
@@ -99,6 +103,8 @@ export default function SoundCloudPlaylistClient({
   const uid = useId();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const versionFileInputRef = useRef<HTMLInputElement | null>(null);
+  const versionTargetTrackIdRef = useRef<string | null>(null);
   const waveformRef = useRef<HTMLDivElement | null>(null);
   const draggingHandleRef = useRef<"a" | "b" | null>(null);
   const lastLoadedSrcRef = useRef<string>("");
@@ -260,11 +266,30 @@ export default function SoundCloudPlaylistClient({
               const initialFileById = new Map(
                 INITIAL_NOTION_TRACKS.map((t) => [t.id, t.downloadedFile])
               );
-              const normalized = cloudTracks.map((t) =>
-                t.downloadedFile
-                  ? t
-                  : { ...t, downloadedFile: initialFileById.get(t.id) }
-              );
+              let localExisting: NotionTrackItem[] = [];
+              try {
+                const rawLocal = localStorage.getItem(storageKey);
+                if (rawLocal) {
+                  localExisting = JSON.parse(rawLocal) as NotionTrackItem[];
+                  localStorage.setItem(`${storageKey}_backup`, rawLocal);
+                }
+              } catch {}
+              const localById = new Map(localExisting.map((t) => [t.id, t]));
+              const DEFAULT_KARMA_LYRICS = "What Else\nWhat Else\nWhat Else\nWhat Else";
+
+              const normalized = cloudTracks.map((t) => {
+                const localMatch = localById.get(t.id);
+                const cloudIsDefault =
+                  !t.lyrics?.trim() || t.lyrics.trim() === DEFAULT_KARMA_LYRICS;
+                const localHasCustom =
+                  localMatch?.lyrics?.trim() &&
+                  localMatch.lyrics.trim() !== DEFAULT_KARMA_LYRICS;
+                return {
+                  ...t,
+                  downloadedFile: t.downloadedFile || initialFileById.get(t.id),
+                  lyrics: cloudIsDefault && localHasCustom ? localMatch!.lyrics : t.lyrics,
+                };
+              });
               setNotionTracks(normalized);
               try {
                 localStorage.setItem(storageKey, JSON.stringify(normalized));
@@ -917,10 +942,269 @@ export default function SoundCloudPlaylistClient({
     setNotionOpenIdx(target);
   };
 
+  const getEnsureVersions = (t: NotionTrackItem): { versions: TrackVersion[]; activeId: string } => {
+    if (t.versions && t.versions.length > 0) {
+      return {
+        versions: t.versions,
+        activeId: t.activeVersionId || t.versions[0].id,
+      };
+    }
+    const v1: TrackVersion = {
+      id: `v1-${t.id}`,
+      label: "v1 · 메인",
+      downloadedFile: t.downloadedFile,
+      youtubeUrl: t.youtubeUrl,
+      audioUrl: t.audioUrl,
+      lyrics: t.lyrics,
+      bpm: t.bpm,
+      musicKey: t.musicKey,
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    return { versions: [v1], activeId: v1.id };
+  };
+
   const updateNotionTrack = (id: string, patch: Partial<NotionTrackItem>) => {
     setNotionTracks((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, ...patch } : t))
+      prev.map((t) => {
+        if (t.id !== id) return t;
+        const next: NotionTrackItem = { ...t, ...patch };
+        if (next.versions && next.versions.length > 0) {
+          const activeId = next.activeVersionId || next.versions[0].id;
+          next.versions = next.versions.map((v) =>
+            v.id === activeId
+              ? {
+                  ...v,
+                  downloadedFile:
+                    patch.downloadedFile !== undefined
+                      ? patch.downloadedFile
+                      : v.downloadedFile,
+                  youtubeUrl:
+                    patch.youtubeUrl !== undefined ? patch.youtubeUrl : v.youtubeUrl,
+                  audioUrl:
+                    patch.audioUrl !== undefined ? patch.audioUrl : v.audioUrl,
+                  lyrics: patch.lyrics !== undefined ? patch.lyrics : v.lyrics,
+                  bpm: patch.bpm !== undefined ? patch.bpm : v.bpm,
+                  musicKey:
+                    patch.musicKey !== undefined ? patch.musicKey : v.musicKey,
+                }
+              : v
+          );
+        }
+        return next;
+      })
     );
+  };
+
+  const selectTrackVersion = (trackId: string, versionId: string) => {
+    const trackIdx = notionTracks.findIndex((t) => t.id === trackId);
+    if (trackIdx < 0) return;
+    const track = notionTracks[trackIdx];
+    const { versions } = getEnsureVersions(track);
+    const targetVer = versions.find((v) => v.id === versionId);
+    if (!targetVer) return;
+
+    setNotionTracks((prev) =>
+      prev.map((t) => {
+        if (t.id !== trackId) return t;
+        return {
+          ...t,
+          versions,
+          activeVersionId: targetVer.id,
+          downloadedFile: targetVer.downloadedFile,
+          youtubeUrl: targetVer.youtubeUrl ?? "",
+          audioUrl: targetVer.audioUrl ?? "",
+          lyrics: targetVer.lyrics,
+          bpm: targetVer.bpm,
+          musicKey: targetVer.musicKey,
+        };
+      })
+    );
+
+    if (
+      playingAudio?.source === "notion" &&
+      playingAudio.index === trackIdx &&
+      targetVer.downloadedFile
+    ) {
+      const nextSrc = `/api/original-ceremony/youtube?file=${encodeURIComponent(
+        targetVer.downloadedFile
+      )}`;
+      setPlayingAudio((prev) => (prev ? { ...prev, src: nextSrc } : prev));
+    }
+    setYtStatusMsg(`"${track.title}" 메인 버전 → [${targetVer.label}] 전환됨`);
+  };
+
+  const duplicateAsNewVersion = (trackId: string) => {
+    const track = notionTracks.find((t) => t.id === trackId);
+    if (!track) return;
+    const { versions } = getEnsureVersions(track);
+    const nextIdx = versions.length + 1;
+    const newVer: TrackVersion = {
+      id: `v${nextIdx}-${Date.now()}`,
+      label: `v${nextIdx} · 수정`,
+      downloadedFile: track.downloadedFile,
+      youtubeUrl: track.youtubeUrl,
+      audioUrl: track.audioUrl,
+      lyrics: track.lyrics,
+      bpm: track.bpm,
+      musicKey: track.musicKey,
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    const nextVersions = [...versions, newVer];
+    setNotionTracks((prev) =>
+      prev.map((t) =>
+        t.id === trackId
+          ? { ...t, versions: nextVersions, activeVersionId: newVer.id }
+          : t
+      )
+    );
+    setYtStatusMsg(`"${track.title}" 새 버전 [${newVer.label}] 생성됨`);
+  };
+
+  const renameTrackVersion = (trackId: string, versionId: string, label: string) => {
+    setNotionTracks((prev) =>
+      prev.map((t) => {
+        if (t.id !== trackId) return t;
+        const { versions, activeId } = getEnsureVersions(t);
+        return {
+          ...t,
+          activeVersionId: activeId,
+          versions: versions.map((v) => (v.id === versionId ? { ...v, label } : v)),
+        };
+      })
+    );
+  };
+
+  const deleteTrackVersion = (trackId: string, versionId: string) => {
+    const trackIdx = notionTracks.findIndex((t) => t.id === trackId);
+    if (trackIdx < 0) return;
+    const track = notionTracks[trackIdx];
+    const { versions, activeId } = getEnsureVersions(track);
+    if (versions.length <= 1) return;
+    const remaining = versions.filter((v) => v.id !== versionId);
+    const nextActive =
+      activeId === versionId
+        ? remaining[remaining.length - 1]
+        : remaining.find((v) => v.id === activeId) || remaining[0];
+
+    setNotionTracks((prev) =>
+      prev.map((t) =>
+        t.id === trackId
+          ? {
+              ...t,
+              versions: remaining,
+              activeVersionId: nextActive.id,
+              downloadedFile: nextActive.downloadedFile,
+              youtubeUrl: nextActive.youtubeUrl ?? "",
+              audioUrl: nextActive.audioUrl ?? "",
+              lyrics: nextActive.lyrics,
+              bpm: nextActive.bpm,
+              musicKey: nextActive.musicKey,
+            }
+          : t
+      )
+    );
+  };
+
+  const handleUploadNewTrackVersionFile = async (files: FileList | null) => {
+    const trackId = versionTargetTrackIdRef.current;
+    if (!files || files.length === 0 || !trackId) return;
+    const file = files[0];
+    const trackIdx = notionTracks.findIndex((t) => t.id === trackId);
+    if (trackIdx < 0) return;
+    const track = notionTracks[trackIdx];
+    const { versions } = getEnsureVersions(track);
+    const nextIdx = versions.length + 1;
+    const verLabel = `v${nextIdx} · ${file.name.replace(/\.[^.]+$/, "").slice(0, 18)}`;
+
+    setUploadingFiles(true);
+    setYtStatusMsg(`"${track.title}" [${verLabel}] 업로드 & 320k 변환 중...`);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("title", `${track.title}_v${nextIdx}_${Date.now().toString().slice(-4)}`);
+
+      const res = await fetch("/api/original-ceremony/upload", {
+        method: "POST",
+        body: fd,
+      });
+      const data = await safeReadJson<{
+        ok?: boolean;
+        filename?: string;
+        error?: string;
+      }>(res);
+      if (!res.ok || !data.ok || !data.filename) {
+        throw new Error(data.error || "버전 업로드 실패");
+      }
+
+      let musicKey = track.musicKey;
+      let bpm = track.bpm;
+      try {
+        const anRes = await fetch("/api/original-ceremony/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ file: data.filename }),
+        });
+        const anData = await safeReadJson<{
+          ok?: boolean;
+          musicKey?: string;
+          camelot?: string;
+          bpm?: number;
+        }>(anRes);
+        if (anRes.ok && anData.ok) {
+          musicKey =
+            anData.musicKey && anData.camelot && anData.camelot !== "-"
+              ? `${anData.musicKey} (${anData.camelot})`
+              : anData.musicKey || musicKey;
+          if (anData.bpm) bpm = anData.bpm;
+        }
+      } catch {
+        // ignore analysis error
+      }
+
+      const newVer: TrackVersion = {
+        id: `v${nextIdx}-${Date.now()}`,
+        label: verLabel,
+        downloadedFile: data.filename,
+        youtubeUrl: "",
+        audioUrl: "",
+        lyrics: track.lyrics,
+        bpm,
+        musicKey,
+        createdAt: new Date().toISOString().slice(0, 10),
+      };
+
+      setDownloadedFiles((prev) =>
+        prev.includes(data.filename!) ? prev : [...prev, data.filename!]
+      );
+      setNotionTracks((prev) =>
+        prev.map((t) =>
+          t.id === trackId
+            ? {
+                ...t,
+                versions: [...versions, newVer],
+                activeVersionId: newVer.id,
+                downloadedFile: newVer.downloadedFile,
+                lyrics: newVer.lyrics,
+                bpm: newVer.bpm,
+                musicKey: newVer.musicKey,
+              }
+            : t
+        )
+      );
+
+      if (playingAudio?.source === "notion" && playingAudio.index === trackIdx) {
+        const nextSrc = `/api/original-ceremony/youtube?file=${encodeURIComponent(
+          data.filename
+        )}`;
+        setPlayingAudio((prev) => (prev ? { ...prev, src: nextSrc } : prev));
+      }
+      setYtStatusMsg(`"${track.title}" 새 메인 버전 [${verLabel}] 적용 완료!`);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : "버전 업로드 실패");
+    } finally {
+      setUploadingFiles(false);
+      if (versionFileInputRef.current) versionFileInputRef.current.value = "";
+    }
   };
 
   const removeNotionTrack = (idx: number) => {
@@ -1205,6 +1489,13 @@ export default function SoundCloudPlaylistClient({
   return (
     <div className="min-h-screen bg-[#121212] text-white pb-28">
       <audio ref={audioRef} preload="metadata" playsInline />
+      <input
+        ref={versionFileInputRef}
+        type="file"
+        accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg"
+        className="hidden"
+        onChange={(e) => void handleUploadNewTrackVersionFile(e.target.files)}
+      />
 
       {/* Top Header: Spotify-style Atmospheric EP Hero OR Original Ceremony Hero */}
       {isEpMode ? (
@@ -1751,6 +2042,99 @@ export default function SoundCloudPlaylistClient({
                     {/* Inline Dropdown Editor + Copy Kit */}
                     {isOpen && (
                       <div className="space-y-4 border-t border-zinc-800 bg-zinc-950/60 px-4 py-4 sm:px-6">
+                        {/* Demo / Main Version Manager */}
+                        {(() => {
+                          const { versions, activeId } = getEnsureVersions(track);
+                          const activeVer = versions.find((v) => v.id === activeId) || versions[0];
+                          return (
+                            <div className="rounded-xl border border-white/10 bg-[#181818] p-3 space-y-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 text-xs font-bold text-zinc-200">
+                                  <Layers className="h-3.5 w-3.5 text-[#1DB954]" />
+                                  <span>데모 · 메인 버전 ({versions.length})</span>
+                                  <span className="text-[11px] font-normal text-zinc-400">
+                                    선택한 버전이 메인 재생·가사로 연동됩니다
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={uploadingFiles}
+                                    onClick={() => {
+                                      versionTargetTrackIdRef.current = track.id;
+                                      versionFileInputRef.current?.click();
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-full bg-[#1DB954] px-2.5 py-1 text-[11px] font-bold text-black hover:bg-[#1ed760] disabled:opacity-40"
+                                  >
+                                    <Upload className="h-3 w-3" />
+                                    새 데모 MP3 추가
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => duplicateAsNewVersion(track.id)}
+                                    className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:bg-white/20"
+                                  >
+                                    <Copy className="h-3 w-3" />
+                                    가사 복제 버전
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {versions.map((ver) => {
+                                  const isCurrent = ver.id === activeId;
+                                  return (
+                                    <div
+                                      key={ver.id}
+                                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                                        isCurrent
+                                          ? "bg-[#1DB954]/20 text-[#1DB954] ring-1 ring-[#1DB954]/60"
+                                          : "bg-white/5 text-zinc-300 hover:bg-white/10"
+                                      }`}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => selectTrackVersion(track.id, ver.id)}
+                                        className="inline-flex items-center gap-1"
+                                        title="이 버전을 메인으로 선택"
+                                      >
+                                        {isCurrent && <Star className="h-3 w-3 fill-current" />}
+                                        <span>{ver.label}</span>
+                                      </button>
+                                      {versions.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => deleteTrackVersion(track.id, ver.id)}
+                                          className="ml-0.5 text-zinc-500 hover:text-rose-400"
+                                          title="버전 삭제"
+                                        >
+                                          <X className="h-3 w-3" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+
+                              {activeVer && (
+                                <div className="flex items-center gap-2 pt-0.5">
+                                  <span className="text-[11px] text-zinc-400 shrink-0">
+                                    현재 버전명:
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={activeVer.label}
+                                    onChange={(e) =>
+                                      renameTrackVersion(track.id, activeVer.id, e.target.value)
+                                    }
+                                    className="min-w-0 flex-1 rounded bg-[#242424] px-2.5 py-1 text-xs text-white focus:outline-none focus:ring-1 focus:ring-[#1DB954]"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+
                         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                           <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3">
                             <div className="mb-1 flex items-center justify-between">
@@ -2837,6 +3221,44 @@ export default function SoundCloudPlaylistClient({
                           />
                         </div>
                       </div>
+
+                      {activeNotion && (() => {
+                        const { versions, activeId } = getEnsureVersions(activeNotion);
+                        return (
+                          <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+                            {versions.map((ver) => {
+                              const isCurrent = ver.id === activeId;
+                              return (
+                                <button
+                                  key={ver.id}
+                                  type="button"
+                                  onClick={() => selectTrackVersion(activeNotion.id, ver.id)}
+                                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                                    isCurrent
+                                      ? "bg-[#1DB954] text-black"
+                                      : "bg-white/10 text-zinc-300 hover:bg-white/20"
+                                  }`}
+                                >
+                                  {isCurrent && <Star className="h-2.5 w-2.5 fill-current" />}
+                                  <span>{ver.label}</span>
+                                </button>
+                              );
+                            })}
+                            <button
+                              type="button"
+                              disabled={uploadingFiles}
+                              onClick={() => {
+                                versionTargetTrackIdRef.current = activeNotion.id;
+                                versionFileInputRef.current?.click();
+                              }}
+                              className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:border-[#1DB954] hover:text-[#1DB954]"
+                            >
+                              <Plus className="h-3 w-3" />
+                              새 데모 파일
+                            </button>
+                          </div>
+                        );
+                      })()}
 
                       <textarea
                         id={`${uid}-studio-lyrics`}

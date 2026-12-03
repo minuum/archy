@@ -1,3 +1,15 @@
+export interface TrackVersion {
+  id: string;
+  label: string;
+  downloadedFile?: string;
+  youtubeUrl?: string;
+  audioUrl?: string;
+  lyrics: string;
+  bpm: number;
+  musicKey: string;
+  createdAt: string;
+}
+
 export interface NotionTrackItem {
   id: string;
   slug: string;
@@ -11,6 +23,8 @@ export interface NotionTrackItem {
   notionUrl: string;
   lyrics: string;
   downloadedFile?: string;
+  activeVersionId?: string;
+  versions?: TrackVersion[];
 }
 
 export const INITIAL_NOTION_TRACKS: NotionTrackItem[] = [
@@ -103,7 +117,8 @@ export const INITIAL_NOTION_TRACKS: NotionTrackItem[] = [
     youtubeUrl: "",
     audioUrl: "",
     notionUrl: "https://app.notion.com/p/minuum/Karma-3b1690fa4bd78034bc5be2060c4f11ad",
-    lyrics: "What Else\nWhat Else\nWhat Else\nWhat Else",
+    lyrics:
+      "come on\ncome on\n\n판판이 차려진 식사\nkarma\n만들어 씨앗\n살아니길 기약\n어쩜 2026 나는 Jeremiah\ngotta send to beyond\n잘게 썰어줘, feed ya\n올테면 just see ya\neneny y'all\n\n\n기압\n시향\n시합\n피하지",
     downloadedFile: "Karma.mp3",
   },
 ];
