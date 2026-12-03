@@ -76,17 +76,59 @@ export async function GET() {
   }
 }
 
+const DEFAULT_KARMA_LYRICS = "What Else\nWhat Else\nWhat Else\nWhat Else";
+
+function mergeTrackLists(
+  existingList: unknown[] | undefined,
+  incomingList: unknown[] | undefined
+): unknown[] | undefined {
+  if (!incomingList) return existingList;
+  if (!existingList) return incomingList;
+
+  const existingById = new Map<string, Record<string, unknown>>();
+  for (const item of existingList) {
+    if (item && typeof item === "object" && "id" in item) {
+      existingById.set(String((item as { id: unknown }).id), item as Record<string, unknown>);
+    }
+  }
+
+  return incomingList.map((item) => {
+    if (!item || typeof item !== "object" || !("id" in item)) return item;
+    const inc = item as Record<string, unknown>;
+    const prev = existingById.get(String(inc.id));
+    if (!prev) return item;
+
+    const prevLyrics = typeof prev.lyrics === "string" ? prev.lyrics.trim() : "";
+    const incLyrics = typeof inc.lyrics === "string" ? inc.lyrics.trim() : "";
+    if (
+      prevLyrics &&
+      prevLyrics !== DEFAULT_KARMA_LYRICS &&
+      (!incLyrics || incLyrics === DEFAULT_KARMA_LYRICS)
+    ) {
+      return { ...inc, lyrics: prev.lyrics };
+    }
+    return item;
+  });
+}
+
 export async function POST(req: NextRequest) {
   try {
     const incoming = (await req.json()) as ArchyCloudState;
     const existing = (await readCloudState()) ?? {};
 
+    const mergedEpTracks: Record<string, unknown[]> = {
+      ...(existing.epTracks ?? {}),
+    };
+    if (incoming.epTracks) {
+      for (const [epId, list] of Object.entries(incoming.epTracks)) {
+        mergedEpTracks[epId] =
+          mergeTrackLists(existing.epTracks?.[epId], list) ?? list;
+      }
+    }
+
     const merged: ArchyCloudState = {
       eps: incoming.eps ?? existing.eps,
-      epTracks: {
-        ...(existing.epTracks ?? {}),
-        ...(incoming.epTracks ?? {}),
-      },
+      epTracks: mergedEpTracks,
       abLoops: incoming.abLoops ?? existing.abLoops,
       ceremonyNotes: {
         ...(existing.ceremonyNotes ?? {}),
