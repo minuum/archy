@@ -126,6 +126,7 @@ export default function SoundCloudPlaylistClient({
   const [showExpandedPlayer, setShowExpandedPlayer] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
+  const [ceremonyNotes, setCeremonyNotes] = useState<Record<string, string>>({});
   const waveformCacheRef = useRef<Map<string, number[]>>(new Map());
 
   // Notion / YouTube / Audio import bar
@@ -185,6 +186,13 @@ export default function SoundCloudPlaylistClient({
         const parsedLoops = JSON.parse(savedLoops) as Record<string, AbLoopSetting>;
         if (parsedLoops && typeof parsedLoops === "object") {
           setAbLoops(parsedLoops);
+        }
+      }
+      const savedNotes = localStorage.getItem("archy_ceremony_notes_v1");
+      if (savedNotes) {
+        const parsedNotes = JSON.parse(savedNotes) as Record<string, string>;
+        if (parsedNotes && typeof parsedNotes === "object") {
+          setCeremonyNotes(parsedNotes);
         }
       }
     } catch {
@@ -2177,10 +2185,10 @@ export default function SoundCloudPlaylistClient({
         </div>
       </footer>
 
-      {/* Expanded Spotify Now-Playing & Waveform Practice Studio */}
+      {/* Expanded Spotify Now-Playing & Waveform Practice Studio + Lyrics Notepad */}
       {showExpandedPlayer && playingAudio && (
         <div className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-gradient-to-b from-[#3d1e19] via-[#121212] to-[#000000] px-4 py-5 text-white sm:px-8">
-          <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-between gap-6">
+          <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5">
             {/* Top Bar */}
             <div className="flex items-center justify-between">
               <button
@@ -2202,17 +2210,20 @@ export default function SoundCloudPlaylistClient({
               <span className="w-9" />
             </div>
 
-            {/* Cover + Track Info */}
-            <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left">
-              <img
-                src={
-                  isEpMode
-                    ? "/covers/next-ep-cover.jpg"
-                    : "/api/original-ceremony/cover?variant=album"
-                }
-                alt={playingAudio.title}
-                className="h-36 w-36 shrink-0 rounded-xl object-cover shadow-[0_16px_48px_rgba(0,0,0,0.7)] sm:h-40 sm:w-40"
-              />
+            <div className="grid flex-1 grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
+              {/* Left Column: Cover, Waveform, A-B Loop, Transport */}
+              <div className="flex flex-col justify-between gap-5 lg:col-span-7">
+                {/* Cover + Track Info */}
+                <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left">
+                  <img
+                    src={
+                      isEpMode
+                        ? "/covers/next-ep-cover.jpg"
+                        : "/api/original-ceremony/cover?variant=album"
+                    }
+                    alt={playingAudio.title}
+                    className="h-32 w-32 shrink-0 rounded-xl object-cover shadow-[0_16px_48px_rgba(0,0,0,0.7)] sm:h-36 sm:w-36"
+                  />
               <div className="min-w-0 space-y-1">
                 <h2 className="truncate text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
                   {playingAudio.title}
@@ -2428,36 +2439,102 @@ export default function SoundCloudPlaylistClient({
               </div>
             </div>
 
-            {/* Big Transport Controls */}
-            <div className="flex items-center justify-center gap-8 pb-4">
-              <button
-                type="button"
-                onClick={playPrevTrack}
-                aria-label="이전 곡"
-                className="p-3 text-zinc-200 hover:text-white"
-              >
-                <SkipBack className="h-7 w-7 fill-current" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsPlaying((p) => !p)}
-                aria-label={isPlaying ? "일시정지" : "재생"}
-                className="flex h-16 w-16 items-center justify-center rounded-full bg-[#1DB954] text-black shadow-2xl transition hover:scale-105 hover:bg-[#1ed760]"
-              >
-                {isPlaying ? (
-                  <Pause className="h-7 w-7 fill-current" />
-                ) : (
-                  <Play className="ml-1 h-7 w-7 fill-current" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={playNextTrack}
-                aria-label="다음 곡"
-                className="p-3 text-zinc-200 hover:text-white"
-              >
-                <SkipForward className="h-7 w-7 fill-current" />
-              </button>
+                {/* Big Transport Controls */}
+                <div className="flex items-center justify-center gap-8 pb-2">
+                  <button
+                    type="button"
+                    onClick={playPrevTrack}
+                    aria-label="이전 곡"
+                    className="p-3 text-zinc-200 hover:text-white"
+                  >
+                    <SkipBack className="h-7 w-7 fill-current" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsPlaying((p) => !p)}
+                    aria-label={isPlaying ? "일시정지" : "재생"}
+                    className="flex h-16 w-16 items-center justify-center rounded-full bg-[#1DB954] text-black shadow-2xl transition hover:scale-105 hover:bg-[#1ed760]"
+                  >
+                    {isPlaying ? (
+                      <Pause className="h-7 w-7 fill-current" />
+                    ) : (
+                      <Play className="ml-1 h-7 w-7 fill-current" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={playNextTrack}
+                    aria-label="다음 곡"
+                    className="p-3 text-zinc-200 hover:text-white"
+                  >
+                    <SkipForward className="h-7 w-7 fill-current" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Right Column: Live Lyrics Notepad */}
+              <div className="flex min-h-[340px] flex-col rounded-2xl bg-black/45 p-4 ring-1 ring-white/10 lg:col-span-5 lg:min-h-[520px]">
+                {(() => {
+                  const activeNotion =
+                    playingAudio.source === "notion"
+                      ? notionTracks[playingAudio.index]
+                      : undefined;
+                  const activeCeremony =
+                    playingAudio.source === "ceremony"
+                      ? ORIGINAL_CEREMONY_TRACKS[playingAudio.index]
+                      : undefined;
+                  const lyricsValue = activeNotion
+                    ? activeNotion.lyrics
+                    : activeCeremony
+                      ? (ceremonyNotes[activeCeremony.slug] ?? activeCeremony.lyrics)
+                      : "";
+
+                  return (
+                    <>
+                      <div className="mb-3 flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold uppercase tracking-wider text-white">
+                            가사 · 메모장
+                          </span>
+                          <span className="rounded-full bg-[#1DB954]/15 px-2 py-0.5 text-[10px] font-semibold text-[#1DB954]">
+                            자동 저장
+                          </span>
+                        </div>
+                        <CopyFieldButton
+                          targetId={`${uid}-studio-lyrics`}
+                          label="가사 복사"
+                        />
+                      </div>
+
+                      <textarea
+                        id={`${uid}-studio-lyrics`}
+                        value={lyricsValue}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (activeNotion) {
+                            updateNotionTrack(activeNotion.id, { lyrics: val });
+                          } else if (activeCeremony) {
+                            setCeremonyNotes((prev) => {
+                              const next = { ...prev, [activeCeremony.slug]: val };
+                              try {
+                                localStorage.setItem(
+                                  "archy_ceremony_notes_v1",
+                                  JSON.stringify(next)
+                                );
+                              } catch {
+                                // ignore
+                              }
+                              return next;
+                            });
+                          }
+                        }}
+                        placeholder="박자·플로우·가사를 들으면서 바로 적어보세요 (실시간 자동 저장)..."
+                        className="w-full flex-1 resize-none rounded-xl bg-white/[0.03] p-3.5 text-sm leading-7 text-zinc-100 placeholder:text-zinc-500 focus:bg-white/[0.06] focus:outline-none focus:ring-1 focus:ring-[#1DB954]"
+                      />
+                    </>
+                  );
+                })()}
+              </div>
             </div>
           </div>
         </div>
