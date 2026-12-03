@@ -120,6 +120,43 @@ export default function ArchyHubClient() {
           setFirebaseConnected(d.firebaseConnected);
       })
       .catch(() => {});
+
+    fetch("/api/original-ceremony/sync", { cache: "no-store" })
+      .then((r) => r.json())
+      .then(
+        (d: {
+          ok?: boolean;
+          state?: {
+            eps?: ArchyEpProject[];
+            epTracks?: Record<string, NotionTrackItem[]>;
+          } | null;
+        }) => {
+          const st = d.state;
+          if (!st) return;
+          const nextEps =
+            Array.isArray(st.eps) && st.eps.length > 0 ? st.eps : loadedEps;
+          if (Array.isArray(st.eps) && st.eps.length > 0) {
+            setEps(st.eps);
+            try {
+              localStorage.setItem(EPS_STORAGE_KEY, JSON.stringify(st.eps));
+            } catch {}
+          }
+          if (st.epTracks) {
+            const nextCounts: Record<string, number> = {};
+            for (const ep of nextEps) {
+              const arr = st.epTracks[ep.id];
+              if (Array.isArray(arr)) {
+                nextCounts[ep.id] = arr.length;
+                try {
+                  localStorage.setItem(getEpTracksKey(ep.id), JSON.stringify(arr));
+                } catch {}
+              }
+            }
+            setTrackCounts((prev) => ({ ...prev, ...nextCounts }));
+          }
+        }
+      )
+      .catch(() => {});
   }, []);
 
   const saveEps = (next: ArchyEpProject[]) => {
@@ -129,6 +166,11 @@ export default function ArchyHubClient() {
     } catch {
       // ignore
     }
+    void fetch("/api/original-ceremony/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ eps: next }),
+    }).catch(() => {});
   };
 
   const handleCreateEp = (e: React.FormEvent) => {
@@ -262,6 +304,11 @@ export default function ArchyHubClient() {
       const updated = [...existing, ...added];
       localStorage.setItem(storageKey, JSON.stringify(updated));
       setTrackCounts((prev) => ({ ...prev, [targetEpId]: updated.length }));
+      void fetch("/api/original-ceremony/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ epTracks: { [targetEpId]: updated } }),
+      }).catch(() => {});
       const epName = eps.find((e) => e.id === targetEpId)?.title || "EP";
       setQuickMsg(
         `"${added.map((t) => t.title).join(", ")}" → [${epName}] 업로드 & 저장 완료!`
@@ -399,6 +446,11 @@ export default function ArchyHubClient() {
       const updated = [...existing, ...newTracks];
       localStorage.setItem(storageKey, JSON.stringify(updated));
       setTrackCounts((prev) => ({ ...prev, [targetEpId]: updated.length }));
+      void fetch("/api/original-ceremony/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ epTracks: { [targetEpId]: updated } }),
+      }).catch(() => {});
       const epName = eps.find((e) => e.id === targetEpId)?.title || "EP";
       setQuickMsg(
         `"${newTracks.map((t) => t.title).join(", ")}" → [${epName}] 추가 완료!${audioWarning}`

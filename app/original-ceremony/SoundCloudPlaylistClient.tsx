@@ -146,7 +146,10 @@ export default function SoundCloudPlaylistClient({
   const [playbackRate, setPlaybackRate] = useState(1);
   const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
   const [ceremonyNotes, setCeremonyNotes] = useState<Record<string, string>>({});
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<"idle" | "syncing" | "synced">("idle");
+  const hasHydratedCloudRef = useRef(false);
   const waveformCacheRef = useRef<Map<string, number[]>>(new Map());
+  const epSyncKey = epId || "next-ep";
 
   // Notion / YouTube / Audio import bar
   const [importUrl, setImportUrl] = useState("");
@@ -225,7 +228,71 @@ export default function SoundCloudPlaylistClient({
         if (typeof d.canExtract === "boolean") setCanExtract(d.canExtract);
       })
       .catch(() => {});
-  }, [storageKey, seedDefaultTracks]);
+
+    // Hydrate from Firebase Cloud Sync so PC & Mobile always share the exact same lyrics & tracks
+    fetch("/api/original-ceremony/sync", { cache: "no-store" })
+      .then((r) => r.json())
+      .then(
+        (d: {
+          ok?: boolean;
+          state?: {
+            eps?: Array<{ id: string; title?: string; subtitle?: string }>;
+            epTracks?: Record<string, NotionTrackItem[]>;
+            abLoops?: Record<string, AbLoopSetting>;
+            ceremonyNotes?: Record<string, string>;
+          } | null;
+        }) => {
+          const st = d.state;
+          if (st) {
+            if (Array.isArray(st.eps)) {
+              try {
+                localStorage.setItem("archy_eps_v1", JSON.stringify(st.eps));
+              } catch {}
+              if (epId) {
+                const found = st.eps.find((e) => e.id === epId);
+                if (found?.title) setResolvedEpTitle(found.title);
+                if (found?.subtitle) setResolvedEpSubtitle(found.subtitle);
+              }
+            }
+            const cloudTracks = st.epTracks?.[epSyncKey];
+            if (Array.isArray(cloudTracks) && (cloudTracks.length > 0 || !seedDefaultTracks)) {
+              const initialFileById = new Map(
+                INITIAL_NOTION_TRACKS.map((t) => [t.id, t.downloadedFile])
+              );
+              const normalized = cloudTracks.map((t) =>
+                t.downloadedFile
+                  ? t
+                  : { ...t, downloadedFile: initialFileById.get(t.id) }
+              );
+              setNotionTracks(normalized);
+              try {
+                localStorage.setItem(storageKey, JSON.stringify(normalized));
+              } catch {}
+            }
+            if (st.abLoops && typeof st.abLoops === "object") {
+              setAbLoops(st.abLoops);
+              try {
+                localStorage.setItem(AB_LOOP_STORAGE_KEY, JSON.stringify(st.abLoops));
+              } catch {}
+            }
+            if (st.ceremonyNotes && typeof st.ceremonyNotes === "object") {
+              setCeremonyNotes(st.ceremonyNotes);
+              try {
+                localStorage.setItem(
+                  "archy_ceremony_notes_v1",
+                  JSON.stringify(st.ceremonyNotes)
+                );
+              } catch {}
+            }
+            setCloudSyncStatus("synced");
+          }
+          hasHydratedCloudRef.current = true;
+        }
+      )
+      .catch(() => {
+        hasHydratedCloudRef.current = true;
+      });
+  }, [storageKey, seedDefaultTracks, epId, epSyncKey]);
 
   useEffect(() => {
     try {
@@ -234,6 +301,27 @@ export default function SoundCloudPlaylistClient({
       // ignore quota
     }
   }, [notionTracks, storageKey]);
+
+  useEffect(() => {
+    if (!hasHydratedCloudRef.current) return;
+    setCloudSyncStatus("syncing");
+    const timer = setTimeout(() => {
+      void fetch("/api/original-ceremony/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          epTracks: { [epSyncKey]: notionTracks },
+          abLoops,
+          ceremonyNotes,
+        }),
+      })
+        .then((r) => {
+          if (r.ok) setCloudSyncStatus("synced");
+        })
+        .catch(() => {});
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [notionTracks, abLoops, ceremonyNotes, epSyncKey]);
 
   useEffect(() => {
     try {
@@ -2638,7 +2726,11 @@ export default function SoundCloudPlaylistClient({
                             가사 · 메모장
                           </span>
                           <span className="rounded-full bg-[#1DB954]/15 px-2 py-0.5 text-[10px] font-semibold text-[#1DB954]">
-                            자동 저장
+                            {cloudSyncStatus === "syncing"
+                              ? "클라우드 저장 중..."
+                              : cloudSyncStatus === "synced"
+                                ? "클라우드 동기화됨"
+                                : "자동 저장"}
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
