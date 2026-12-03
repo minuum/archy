@@ -1,0 +1,14 @@
+name: Render Keep-Alive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping archy health endpoint
+        run: |
+          curl -fsSL --max-time 30 https://archy-0rxo.onrender.com/api/health
