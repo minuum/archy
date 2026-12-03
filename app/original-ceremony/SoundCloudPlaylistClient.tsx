@@ -99,6 +99,8 @@ export default function SoundCloudPlaylistClient({
   const uid = useId();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const waveformRef = useRef<HTMLDivElement | null>(null);
+  const draggingHandleRef = useRef<"a" | "b" | null>(null);
   const lastLoadedSrcRef = useRef<string>("");
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const storageKey =
@@ -335,12 +337,13 @@ export default function SoundCloudPlaylistClient({
       const now = audio.currentTime;
       setCurrentTime(now);
       if (
+        !draggingHandleRef.current &&
         currentLoop?.enabled &&
         currentLoop.a !== null &&
         currentLoop.b !== null &&
         currentLoop.b > currentLoop.a
       ) {
-        if (now >= currentLoop.b || now < currentLoop.a - 0.5) {
+        if (now >= currentLoop.b) {
           audio.currentTime = currentLoop.a;
           setCurrentTime(currentLoop.a);
         }
@@ -1011,6 +1014,33 @@ export default function SoundCloudPlaylistClient({
     }
     setCurrentTime(currentLoop.a);
     setIsPlaying(true);
+  };
+
+  const updateLoopPointFromClientX = (point: "a" | "b", clientX: number) => {
+    const el = waveformRef.current;
+    if (!el || !currentTrackKey) return;
+    const rect = el.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const total = duration || playingAudio?.fallbackDur || 180;
+    const targetSec = ratio * total;
+
+    setAbLoops((prev) => {
+      const cur = prev[currentTrackKey] ?? { a: 0, b: total, enabled: true };
+      if (point === "a") {
+        const maxA = cur.b !== null ? Math.max(0, cur.b - 0.5) : total;
+        const nextA = Math.max(0, Math.min(maxA, targetSec));
+        return {
+          ...prev,
+          [currentTrackKey]: { ...cur, a: nextA },
+        };
+      }
+      const minB = cur.a !== null ? Math.min(total, cur.a + 0.5) : 0.5;
+      const nextB = Math.max(minB, Math.min(total, targetSec));
+      return {
+        ...prev,
+        [currentTrackKey]: { ...cur, b: nextB },
+      };
+    });
   };
 
   const nudgeLoopPoint = (point: "a" | "b", deltaSec: number) => {
@@ -2270,7 +2300,7 @@ export default function SoundCloudPlaylistClient({
             {/* Interactive Waveform Scrubber with A-B Loop Highlight */}
             <div className="space-y-2 rounded-2xl bg-black/40 p-4 ring-1 ring-white/10">
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#b3b3b3]">
-                <span>파형 터치로 원하는 위치 바로 이동</span>
+                <span>파형 터치로 이동 · A/B 핸들 드래그로 구간 조절</span>
                 <span className="font-mono">
                   {formatTime(currentTime)} /{" "}
                   {formatTime(duration || playingAudio.fallbackDur)}
@@ -2278,8 +2308,20 @@ export default function SoundCloudPlaylistClient({
               </div>
 
               <div
-                className="relative flex h-24 cursor-pointer items-center gap-[2px] overflow-hidden rounded-xl bg-white/5 px-2"
+                ref={waveformRef}
+                className="relative flex h-28 cursor-pointer touch-none select-none items-center gap-[2px] overflow-visible rounded-xl bg-white/5 px-2"
+                onPointerMove={(e) => {
+                  if (!draggingHandleRef.current) return;
+                  updateLoopPointFromClientX(draggingHandleRef.current, e.clientX);
+                }}
+                onPointerUp={() => {
+                  draggingHandleRef.current = null;
+                }}
+                onPointerCancel={() => {
+                  draggingHandleRef.current = null;
+                }}
                 onClick={(e) => {
+                  if (draggingHandleRef.current) return;
                   const rect = e.currentTarget.getBoundingClientRect();
                   const ratio = Math.max(
                     0,
@@ -2318,12 +2360,66 @@ export default function SoundCloudPlaylistClient({
                     <>
                       {hasLoop && aRatio !== null && bRatio !== null && (
                         <div
-                          className="pointer-events-none absolute inset-y-0 bg-[#1DB954]/20 border-x border-[#1DB954]"
+                          className="pointer-events-none absolute inset-y-0 rounded-lg bg-[#1DB954]/20 border-x-2 border-[#1DB954]"
                           style={{
                             left: `${aRatio * 100}%`,
                             width: `${Math.max(0, (bRatio - aRatio) * 100)}%`,
                           }}
                         />
+                      )}
+                      {aRatio !== null && (
+                        <button
+                          type="button"
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            draggingHandleRef.current = "a";
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                          }}
+                          onPointerMove={(e) => {
+                            if (draggingHandleRef.current !== "a") return;
+                            e.stopPropagation();
+                            updateLoopPointFromClientX("a", e.clientX);
+                          }}
+                          onPointerUp={(e) => {
+                            e.stopPropagation();
+                            draggingHandleRef.current = null;
+                          }}
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ left: `${aRatio * 100}%` }}
+                          className="absolute top-0 bottom-0 z-20 -translate-x-1/2 flex w-6 cursor-ew-resize items-start justify-center pt-1"
+                          title="드래그해서 A 시작 위치 조절"
+                        >
+                          <span className="rounded bg-[#1DB954] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-black shadow-md">
+                            A
+                          </span>
+                        </button>
+                      )}
+                      {bRatio !== null && (
+                        <button
+                          type="button"
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            draggingHandleRef.current = "b";
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                          }}
+                          onPointerMove={(e) => {
+                            if (draggingHandleRef.current !== "b") return;
+                            e.stopPropagation();
+                            updateLoopPointFromClientX("b", e.clientX);
+                          }}
+                          onPointerUp={(e) => {
+                            e.stopPropagation();
+                            draggingHandleRef.current = null;
+                          }}
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ left: `${bRatio * 100}%` }}
+                          className="absolute top-0 bottom-0 z-20 -translate-x-1/2 flex w-6 cursor-ew-resize items-end justify-center pb-1"
+                          title="드래그해서 B 끝 위치 조절"
+                        >
+                          <span className="rounded bg-[#1DB954] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-black shadow-md">
+                            B
+                          </span>
+                        </button>
                       )}
                       {bars.map((amp, i) => {
                         const barRatio = i / bars.length;
@@ -2354,8 +2450,8 @@ export default function SoundCloudPlaylistClient({
               </div>
 
               {/* A-B Loop Fine Control Grid */}
-              <div className="grid grid-cols-2 gap-2 pt-2">
-                <div className="flex items-center justify-between gap-1 rounded-xl bg-white/5 p-2">
+              <div className="grid grid-cols-1 gap-2 pt-2 sm:grid-cols-2">
+                <div className="flex flex-wrap items-center justify-between gap-1 rounded-xl bg-white/5 p-2">
                   <button
                     type="button"
                     onClick={setLoopA}
@@ -2367,6 +2463,13 @@ export default function SoundCloudPlaylistClient({
                   </button>
                   {currentLoop?.a !== null && currentLoop?.a !== undefined && (
                     <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => nudgeLoopPoint("a", -5)}
+                        className="rounded bg-white/10 px-2 py-2 font-mono text-[10px] font-bold hover:bg-white/20"
+                      >
+                        -5s
+                      </button>
                       <button
                         type="button"
                         onClick={() => nudgeLoopPoint("a", -1)}
@@ -2381,11 +2484,18 @@ export default function SoundCloudPlaylistClient({
                       >
                         +1s
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => nudgeLoopPoint("a", 5)}
+                        className="rounded bg-white/10 px-2 py-2 font-mono text-[10px] font-bold hover:bg-white/20"
+                      >
+                        +5s
+                      </button>
                     </div>
                   )}
                 </div>
 
-                <div className="flex items-center justify-between gap-1 rounded-xl bg-white/5 p-2">
+                <div className="flex flex-wrap items-center justify-between gap-1 rounded-xl bg-white/5 p-2">
                   <button
                     type="button"
                     onClick={setLoopB}
@@ -2399,6 +2509,13 @@ export default function SoundCloudPlaylistClient({
                     <div className="flex gap-1">
                       <button
                         type="button"
+                        onClick={() => nudgeLoopPoint("b", -5)}
+                        className="rounded bg-white/10 px-2 py-2 font-mono text-[10px] font-bold hover:bg-white/20"
+                      >
+                        -5s
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => nudgeLoopPoint("b", -1)}
                         className="rounded bg-white/10 px-2 py-2 font-mono text-[10px] font-bold hover:bg-white/20"
                       >
@@ -2410,6 +2527,13 @@ export default function SoundCloudPlaylistClient({
                         className="rounded bg-white/10 px-2 py-2 font-mono text-[10px] font-bold hover:bg-white/20"
                       >
                         +1s
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => nudgeLoopPoint("b", 5)}
+                        className="rounded bg-white/10 px-2 py-2 font-mono text-[10px] font-bold hover:bg-white/20"
+                      >
+                        +5s
                       </button>
                     </div>
                   )}
