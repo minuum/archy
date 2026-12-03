@@ -230,32 +230,33 @@ export default function SoundCloudPlaylistClient({
       .catch(() => {});
 
     // Hydrate from Firebase Cloud Sync so PC & Mobile always share the exact same lyrics & tracks
-    fetch("/api/original-ceremony/sync", { cache: "no-store" })
-      .then((r) => r.json())
-      .then(
-        (d: {
-          ok?: boolean;
-          state?: {
-            eps?: Array<{ id: string; title?: string; subtitle?: string }>;
-            epTracks?: Record<string, NotionTrackItem[]>;
-            abLoops?: Record<string, AbLoopSetting>;
-            ceremonyNotes?: Record<string, string>;
-          } | null;
-        }) => {
-          const st = d.state;
-          if (st) {
-            if (Array.isArray(st.eps)) {
-              try {
-                localStorage.setItem("archy_eps_v1", JSON.stringify(st.eps));
-              } catch {}
-              if (epId) {
-                const found = st.eps.find((e) => e.id === epId);
-                if (found?.title) setResolvedEpTitle(found.title);
-                if (found?.subtitle) setResolvedEpSubtitle(found.subtitle);
+    const pullFromCloud = () => {
+      fetch("/api/original-ceremony/sync", { cache: "no-store" })
+        .then((r) => r.json())
+        .then(
+          (d: {
+            ok?: boolean;
+            state?: {
+              eps?: Array<{ id: string; title?: string; subtitle?: string }>;
+              epTracks?: Record<string, NotionTrackItem[]>;
+              abLoops?: Record<string, AbLoopSetting>;
+              ceremonyNotes?: Record<string, string>;
+            } | null;
+          }) => {
+            const st = d.state;
+            const cloudTracks = st?.epTracks?.[epSyncKey];
+
+            if (st && Array.isArray(cloudTracks) && (cloudTracks.length > 0 || !seedDefaultTracks)) {
+              if (Array.isArray(st.eps)) {
+                try {
+                  localStorage.setItem("archy_eps_v1", JSON.stringify(st.eps));
+                } catch {}
+                if (epId) {
+                  const found = st.eps.find((e) => e.id === epId);
+                  if (found?.title) setResolvedEpTitle(found.title);
+                  if (found?.subtitle) setResolvedEpSubtitle(found.subtitle);
+                }
               }
-            }
-            const cloudTracks = st.epTracks?.[epSyncKey];
-            if (Array.isArray(cloudTracks) && (cloudTracks.length > 0 || !seedDefaultTracks)) {
               const initialFileById = new Map(
                 INITIAL_NOTION_TRACKS.map((t) => [t.id, t.downloadedFile])
               );
@@ -268,30 +269,72 @@ export default function SoundCloudPlaylistClient({
               try {
                 localStorage.setItem(storageKey, JSON.stringify(normalized));
               } catch {}
-            }
-            if (st.abLoops && typeof st.abLoops === "object") {
-              setAbLoops(st.abLoops);
+
+              if (st.abLoops && typeof st.abLoops === "object") {
+                setAbLoops(st.abLoops);
+                try {
+                  localStorage.setItem(AB_LOOP_STORAGE_KEY, JSON.stringify(st.abLoops));
+                } catch {}
+              }
+              if (st.ceremonyNotes && typeof st.ceremonyNotes === "object") {
+                setCeremonyNotes(st.ceremonyNotes);
+                try {
+                  localStorage.setItem(
+                    "archy_ceremony_notes_v1",
+                    JSON.stringify(st.ceremonyNotes)
+                  );
+                } catch {}
+              }
+              setCloudSyncStatus("synced");
+            } else {
+              // Cloud doesn't have this EP yet — automatically seed cloud from this device's localStorage
+              let localTracks = seedDefaultTracks ? INITIAL_NOTION_TRACKS : [];
               try {
-                localStorage.setItem(AB_LOOP_STORAGE_KEY, JSON.stringify(st.abLoops));
+                const raw = localStorage.getItem(storageKey);
+                if (raw) {
+                  const parsed = JSON.parse(raw) as NotionTrackItem[];
+                  if (Array.isArray(parsed) && parsed.length > 0) localTracks = parsed;
+                }
               } catch {}
-            }
-            if (st.ceremonyNotes && typeof st.ceremonyNotes === "object") {
-              setCeremonyNotes(st.ceremonyNotes);
+              let localLoops: Record<string, AbLoopSetting> = {};
               try {
-                localStorage.setItem(
-                  "archy_ceremony_notes_v1",
-                  JSON.stringify(st.ceremonyNotes)
-                );
+                const rawLoops = localStorage.getItem(AB_LOOP_STORAGE_KEY);
+                if (rawLoops) localLoops = JSON.parse(rawLoops) as Record<string, AbLoopSetting>;
               } catch {}
+              let localNotes: Record<string, string> = {};
+              try {
+                const rawNotes = localStorage.getItem("archy_ceremony_notes_v1");
+                if (rawNotes) localNotes = JSON.parse(rawNotes) as Record<string, string>;
+              } catch {}
+
+              void fetch("/api/original-ceremony/sync", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  epTracks: { [epSyncKey]: localTracks },
+                  abLoops: localLoops,
+                  ceremonyNotes: localNotes,
+                }),
+              })
+                .then((r) => {
+                  if (r.ok) setCloudSyncStatus("synced");
+                })
+                .catch(() => {});
             }
-            setCloudSyncStatus("synced");
+            hasHydratedCloudRef.current = true;
           }
+        )
+        .catch(() => {
           hasHydratedCloudRef.current = true;
-        }
-      )
-      .catch(() => {
-        hasHydratedCloudRef.current = true;
-      });
+        });
+    };
+
+    pullFromCloud();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") pullFromCloud();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, [storageKey, seedDefaultTracks, epId, epSyncKey]);
 
   useEffect(() => {

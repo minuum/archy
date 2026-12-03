@@ -121,42 +121,68 @@ export default function ArchyHubClient() {
       })
       .catch(() => {});
 
-    fetch("/api/original-ceremony/sync", { cache: "no-store" })
-      .then((r) => r.json())
-      .then(
-        (d: {
-          ok?: boolean;
-          state?: {
-            eps?: ArchyEpProject[];
-            epTracks?: Record<string, NotionTrackItem[]>;
-          } | null;
-        }) => {
-          const st = d.state;
-          if (!st) return;
-          const nextEps =
-            Array.isArray(st.eps) && st.eps.length > 0 ? st.eps : loadedEps;
-          if (Array.isArray(st.eps) && st.eps.length > 0) {
+    const pullHubFromCloud = () => {
+      fetch("/api/original-ceremony/sync", { cache: "no-store" })
+        .then((r) => r.json())
+        .then(
+          (d: {
+            ok?: boolean;
+            state?: {
+              eps?: ArchyEpProject[];
+              epTracks?: Record<string, NotionTrackItem[]>;
+            } | null;
+          }) => {
+            const st = d.state;
+            if (!st || !Array.isArray(st.eps) || st.eps.length === 0) {
+              // Seed cloud from localStorage if cloud is empty
+              const localEpTracks: Record<string, NotionTrackItem[]> = {};
+              for (const ep of loadedEps) {
+                try {
+                  const raw = localStorage.getItem(getEpTracksKey(ep.id));
+                  if (raw) {
+                    const parsed = JSON.parse(raw) as NotionTrackItem[];
+                    if (Array.isArray(parsed)) localEpTracks[ep.id] = parsed;
+                  } else if (ep.id === "next-ep") {
+                    localEpTracks[ep.id] = INITIAL_NOTION_TRACKS;
+                  }
+                } catch {}
+              }
+              void fetch("/api/original-ceremony/sync", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ eps: loadedEps, epTracks: localEpTracks }),
+              }).catch(() => {});
+              return;
+            }
+
             setEps(st.eps);
             try {
               localStorage.setItem(EPS_STORAGE_KEY, JSON.stringify(st.eps));
             } catch {}
-          }
-          if (st.epTracks) {
-            const nextCounts: Record<string, number> = {};
-            for (const ep of nextEps) {
-              const arr = st.epTracks[ep.id];
-              if (Array.isArray(arr)) {
-                nextCounts[ep.id] = arr.length;
-                try {
-                  localStorage.setItem(getEpTracksKey(ep.id), JSON.stringify(arr));
-                } catch {}
+            if (st.epTracks) {
+              const nextCounts: Record<string, number> = {};
+              for (const ep of st.eps) {
+                const arr = st.epTracks[ep.id];
+                if (Array.isArray(arr)) {
+                  nextCounts[ep.id] = arr.length;
+                  try {
+                    localStorage.setItem(getEpTracksKey(ep.id), JSON.stringify(arr));
+                  } catch {}
+                }
               }
+              setTrackCounts((prev) => ({ ...prev, ...nextCounts }));
             }
-            setTrackCounts((prev) => ({ ...prev, ...nextCounts }));
           }
-        }
-      )
-      .catch(() => {});
+        )
+        .catch(() => {});
+    };
+
+    pullHubFromCloud();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") pullHubFromCloud();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
   const saveEps = (next: ArchyEpProject[]) => {
