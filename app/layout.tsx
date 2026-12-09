@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { GlobalPlayerProvider } from "@/components/GlobalPlayerProvider";
 import { SwRegister } from "@/components/SwRegister";
 import "./globals.css";
 
@@ -27,7 +28,7 @@ export default function RootLayout({
     <html lang="ko" suppressHydrationWarning>
       <body className="antialiased">
         <SwRegister />
-        {children}
+        <GlobalPlayerProvider>{children}</GlobalPlayerProvider>
       </body>
     </html>
   );

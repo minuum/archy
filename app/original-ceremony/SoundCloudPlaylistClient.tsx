@@ -44,6 +44,10 @@ import {
   type TrackVersion,
 } from "@/lib/notionTracksData";
 import { CopyFieldButton } from "./CopyFieldButton";
+import {
+  useGlobalPlayer,
+  type GlobalTrackItem,
+} from "@/components/GlobalPlayerProvider";
 
 const NOTION_STORAGE_KEY = "oc_notion_tracklist_v1";
 const AB_LOOP_STORAGE_KEY = "archy_ab_loops_v1";
@@ -103,14 +107,39 @@ export default function SoundCloudPlaylistClient({
   showBackToHub = true,
 }: SoundCloudPlaylistClientProps = {}) {
   const uid = useId();
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const versionFileInputRef = useRef<HTMLInputElement | null>(null);
   const versionTargetTrackIdRef = useRef<string | null>(null);
   const waveformRef = useRef<HTMLDivElement | null>(null);
   const draggingHandleRef = useRef<"a" | "b" | null>(null);
-  const lastLoadedSrcRef = useRef<string>("");
   const [uploadingFiles, setUploadingFiles] = useState(false);
+
+  const {
+    playingAudio,
+    isPlaying,
+    setIsPlaying,
+    currentTime,
+    duration,
+    playbackRate,
+    setPlaybackRate,
+    abLoops,
+    setAbLoops,
+    currentLoop,
+    showExpandedPlayer,
+    setShowExpandedPlayer,
+    playTrack,
+    togglePlayTrack,
+    playNext: playNextTrack,
+    playPrev: playPrevTrack,
+    seekTo,
+    setLoopA,
+    setLoopB,
+    toggleLoopEnabled,
+    clearLoop,
+    jumpToLoopA,
+    nudgeLoopPoint,
+    registerExpandedRenderer,
+  } = useGlobalPlayer();
   const storageKey =
     epId && epId !== "next-ep" ? `archy_ep_tracks_${epId}` : NOTION_STORAGE_KEY;
   const seedDefaultTracks = !epId || epId === "next-ep";
@@ -125,17 +154,6 @@ export default function SoundCloudPlaylistClient({
 
   // Ceremony 7 tracks state
   const [openIdx, setOpenIdx] = useState<number | null>(0);
-  const [playingAudio, setPlayingAudio] = useState<{
-    source: "ceremony" | "notion";
-    index: number;
-    title: string;
-    artistsLine: string;
-    src: string;
-    fallbackDur: number;
-  } | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
   const [coverVariant, setCoverVariant] = useState<"album" | "poster" | "banner">("album");
   const [showPlaylistKit, setShowPlaylistKit] = useState(false);
 
@@ -151,15 +169,17 @@ export default function SoundCloudPlaylistClient({
   const [offlineBusySrcs, setOfflineBusySrcs] = useState<Record<string, boolean>>({});
   const [ytStatusMsg, setYtStatusMsg] = useState<string | null>(null);
   const [canExtract, setCanExtract] = useState(true);
-  const [abLoops, setAbLoops] = useState<Record<string, AbLoopSetting>>({});
-  const [showExpandedPlayer, setShowExpandedPlayer] = useState(false);
-  const [playbackRate, setPlaybackRate] = useState(1);
   const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
   const [ceremonyNotes, setCeremonyNotes] = useState<Record<string, string>>({});
   const [cloudSyncStatus, setCloudSyncStatus] = useState<"idle" | "syncing" | "synced">("idle");
   const hasHydratedCloudRef = useRef(false);
   const waveformCacheRef = useRef<Map<string, number[]>>(new Map());
   const epSyncKey = epId || "next-ep";
+
+  useEffect(() => {
+    registerExpandedRenderer(() => null);
+    return () => registerExpandedRenderer(null);
+  }, [registerExpandedRenderer]);
 
   // Notion / YouTube / Audio import bar
   const [importUrl, setImportUrl] = useState("");
@@ -411,303 +431,55 @@ export default function SoundCloudPlaylistClient({
     return () => clearTimeout(timer);
   }, [notionTracks, abLoops, ceremonyNotes, epSyncKey]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(AB_LOOP_STORAGE_KEY, JSON.stringify(abLoops));
-    } catch {
-      // ignore
-    }
-  }, [abLoops]);
-
   const currentTrackKey = playingAudio
     ? `${playingAudio.source}:${playingAudio.src}`
     : "";
-  const currentLoop: AbLoopSetting | undefined = currentTrackKey
-    ? abLoops[currentTrackKey]
-    : undefined;
 
-  const getPlayableNotionIndices = () =>
+  const buildNotionQueue = (): GlobalTrackItem[] =>
     notionTracks
-      .map((t, idx) => (getMatchedDownloadedFile(t) ? idx : -1))
-      .filter((idx) => idx >= 0);
+      .map((t, idx) => {
+        const file = getMatchedDownloadedFile(t);
+        if (!file) return null;
+        return {
+          source: "notion" as const,
+          index: idx,
+          title: t.title,
+          artistsLine: t.artistsLine,
+          src: `/api/original-ceremony/youtube?file=${encodeURIComponent(file)}`,
+          fallbackDur: 180,
+          coverSrc: "/covers/next-ep-cover.jpg",
+          albumTitle: isEpMode ? resolvedEpTitle : ORIGINAL_CEREMONY_PLAYLIST.title,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+  const buildCeremonyQueue = (): GlobalTrackItem[] =>
+    ORIGINAL_CEREMONY_TRACKS.map((t, idx) => ({
+      source: "ceremony" as const,
+      index: idx,
+      title: t.title,
+      artistsLine: t.artistsLine,
+      src: `/api/original-ceremony/audio/${t.slug}`,
+      fallbackDur: t.durationSec,
+      coverSrc: "/api/original-ceremony/cover?variant=album",
+      albumTitle: ORIGINAL_CEREMONY_PLAYLIST.title,
+    }));
 
   const playTrackByIndex = (source: "notion" | "ceremony", idx: number) => {
     if (source === "notion") {
-      const t = notionTracks[idx];
-      const file = t ? getMatchedDownloadedFile(t) : undefined;
-      if (!t || !file) return;
-      const src = `/api/original-ceremony/youtube?file=${encodeURIComponent(file)}`;
+      const q = buildNotionQueue();
+      const item = q.find((x) => x.index === idx);
+      if (!item) return;
       setNotionOpenIdx(idx);
-      setPlayingAudio({
-        source: "notion",
-        index: idx,
-        title: t.title,
-        artistsLine: t.artistsLine,
-        src,
-        fallbackDur: 180,
-      });
-      setIsPlaying(true);
+      playTrack(item, q);
     } else {
-      const t = ORIGINAL_CEREMONY_TRACKS[idx];
-      if (!t) return;
+      const q = buildCeremonyQueue();
+      const item = q[idx];
+      if (!item) return;
       setOpenIdx(idx);
-      setPlayingAudio({
-        source: "ceremony",
-        index: idx,
-        title: t.title,
-        artistsLine: t.artistsLine,
-        src: `/api/original-ceremony/audio/${t.slug}`,
-        fallbackDur: t.durationSec,
-      });
-      setIsPlaying(true);
+      playTrack(item, q);
     }
   };
-
-  const playNextTrack = () => {
-    const useNotion =
-      playingAudio?.source === "notion" ||
-      (!playingAudio && (isEpMode || activeTab === "notion"));
-
-    if (useNotion) {
-      const playable = getPlayableNotionIndices();
-      if (playable.length === 0) {
-        setIsPlaying(false);
-        return;
-      }
-      const curPos = playingAudio ? playable.indexOf(playingAudio.index) : -1;
-      const nextIdx = playable[(curPos + 1) % playable.length];
-      playTrackByIndex("notion", nextIdx);
-      return;
-    }
-
-    const cur = playingAudio?.source === "ceremony" ? playingAudio.index : -1;
-    const nextIdx = (cur + 1) % ORIGINAL_CEREMONY_TRACKS.length;
-    playTrackByIndex("ceremony", nextIdx);
-  };
-
-  const playPrevTrack = () => {
-    const useNotion =
-      playingAudio?.source === "notion" ||
-      (!playingAudio && (isEpMode || activeTab === "notion"));
-
-    if (useNotion) {
-      const playable = getPlayableNotionIndices();
-      if (playable.length === 0) return;
-      const curPos = playingAudio ? playable.indexOf(playingAudio.index) : 0;
-      const prevIdx = playable[(curPos - 1 + playable.length) % playable.length];
-      playTrackByIndex("notion", prevIdx);
-      return;
-    }
-
-    const cur = playingAudio?.source === "ceremony" ? playingAudio.index : 0;
-    const prevIdx =
-      (cur - 1 + ORIGINAL_CEREMONY_TRACKS.length) % ORIGINAL_CEREMONY_TRACKS.length;
-    playTrackByIndex("ceremony", prevIdx);
-  };
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    const onTime = () => {
-      const now = audio.currentTime;
-      setCurrentTime(now);
-      if (
-        !draggingHandleRef.current &&
-        currentLoop?.enabled &&
-        currentLoop.a !== null &&
-        currentLoop.b !== null &&
-        currentLoop.b > currentLoop.a
-      ) {
-        if (now >= currentLoop.b) {
-          audio.currentTime = currentLoop.a;
-          setCurrentTime(currentLoop.a);
-        }
-      }
-    };
-    const onMeta = () => setDuration(audio.duration || 0);
-    const onEnded = () => {
-      if (currentLoop?.enabled && currentLoop.a !== null) {
-        audio.currentTime = currentLoop.a;
-        void audio.play().catch(() => setIsPlaying(false));
-        return;
-      }
-      playNextTrack();
-    };
-
-    audio.addEventListener("timeupdate", onTime);
-    audio.addEventListener("loadedmetadata", onMeta);
-    audio.addEventListener("ended", onEnded);
-    return () => {
-      audio.removeEventListener("timeupdate", onTime);
-      audio.removeEventListener("loadedmetadata", onMeta);
-      audio.removeEventListener("ended", onEnded);
-    };
-  });
-
-  const playNextRef = useRef<() => void>(() => {});
-  const playPrevRef = useRef<() => void>(() => {});
-  playNextRef.current = playNextTrack;
-  playPrevRef.current = playPrevTrack;
-
-  useEffect(() => {
-    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
-    if (!playingAudio) return;
-
-    const coverPath = isEpMode
-      ? "/covers/next-ep-cover.jpg"
-      : "/api/original-ceremony/cover?variant=album";
-    const coverAbs = new URL(coverPath, window.location.origin).href;
-
-    try {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: playingAudio.title,
-        artist: playingAudio.artistsLine,
-        album: isEpMode ? resolvedEpTitle : ORIGINAL_CEREMONY_PLAYLIST.title,
-        artwork: [
-          { src: coverAbs, sizes: "512x512", type: "image/jpeg" },
-          { src: coverAbs, sizes: "256x256", type: "image/jpeg" },
-        ],
-      });
-      navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
-    } catch {
-      // ignore metadata error
-    }
-
-    const safeHandle = (
-      action: MediaSessionAction,
-      handler: MediaSessionActionHandler
-    ) => {
-      try {
-        navigator.mediaSession.setActionHandler(action, handler);
-      } catch {
-        // ignore unsupported action
-      }
-    };
-
-    safeHandle("play", () => setIsPlaying(true));
-    safeHandle("pause", () => setIsPlaying(false));
-    safeHandle("previoustrack", () => playPrevRef.current());
-    safeHandle("nexttrack", () => playNextRef.current());
-    safeHandle("seekbackward", (details) => {
-      if (!audioRef.current) return;
-      const offset = details.seekOffset || 10;
-      const next = Math.max(0, audioRef.current.currentTime - offset);
-      audioRef.current.currentTime = next;
-      setCurrentTime(next);
-    });
-    safeHandle("seekforward", (details) => {
-      if (!audioRef.current) return;
-      const offset = details.seekOffset || 10;
-      const next = Math.min(
-        audioRef.current.duration || playingAudio.fallbackDur,
-        audioRef.current.currentTime + offset
-      );
-      audioRef.current.currentTime = next;
-      setCurrentTime(next);
-    });
-    safeHandle("seekto", (details) => {
-      if (typeof details.seekTime === "number" && audioRef.current) {
-        audioRef.current.currentTime = details.seekTime;
-        setCurrentTime(details.seekTime);
-      }
-    });
-
-    // Native Android APK MediaSession bridge (status bar & lockscreen controls inside WebView)
-    const win = window as unknown as {
-      ArchyAndroidMedia?: {
-        updateState?: (title: string, artist: string, playing: boolean) => void;
-        updateStateWithTime?: (
-          title: string,
-          artist: string,
-          playing: boolean,
-          durationMs: number,
-          positionMs: number
-        ) => void;
-      };
-      __archyMediaAction?: (action: string) => void;
-    };
-    win.__archyMediaAction = (action: string) => {
-      if (action === "play") setIsPlaying(true);
-      else if (action === "pause") setIsPlaying(false);
-      else if (action === "toggle") setIsPlaying((p) => !p);
-      else if (action === "next") playNextRef.current();
-      else if (action === "prev") playPrevRef.current();
-      else if (action.startsWith("seek:") && audioRef.current) {
-        const sec = Number(action.slice(5));
-        if (Number.isFinite(sec)) {
-          audioRef.current.currentTime = sec;
-          setCurrentTime(sec);
-        }
-      }
-    };
-    const totalMs = Math.round((duration || playingAudio.fallbackDur || 180) * 1000);
-    const posMs = Math.round((audioRef.current?.currentTime || currentTime || 0) * 1000);
-    if (win.ArchyAndroidMedia?.updateStateWithTime) {
-      win.ArchyAndroidMedia.updateStateWithTime(
-        playingAudio.title,
-        playingAudio.artistsLine,
-        isPlaying,
-        totalMs,
-        posMs
-      );
-    } else {
-      win.ArchyAndroidMedia?.updateState?.(
-        playingAudio.title,
-        playingAudio.artistsLine,
-        isPlaying
-      );
-    }
-  }, [playingAudio, isPlaying, isEpMode, resolvedEpTitle, duration]);
-
-  useEffect(() => {
-    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
-    if (!playingAudio || !duration || !Number.isFinite(duration)) return;
-    try {
-      navigator.mediaSession.setPositionState({
-        duration,
-        playbackRate: 1,
-        position: Math.min(currentTime, duration),
-      });
-    } catch {
-      // ignore
-    }
-  }, [playingAudio, duration, currentTime]);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !playingAudio) return;
-    if (lastLoadedSrcRef.current !== playingAudio.src) {
-      lastLoadedSrcRef.current = playingAudio.src;
-      audio.src = playingAudio.src;
-    }
-    audio.playbackRate = playbackRate;
-    if (isPlaying) {
-      void audio.play().catch(() => setIsPlaying(false));
-    } else {
-      audio.pause();
-    }
-
-    // Pre-warm next track's initial bytes into browser/edge cache for instant skipping
-    let nextSrc: string | null = null;
-    if (playingAudio.source === "notion") {
-      const playable = getPlayableNotionIndices();
-      if (playable.length > 1) {
-        const curPos = playable.indexOf(playingAudio.index);
-        const nextIdx = playable[(curPos + 1) % playable.length];
-        const nextFile = getMatchedDownloadedFile(notionTracks[nextIdx]);
-        if (nextFile) {
-          nextSrc = `/api/original-ceremony/youtube?file=${encodeURIComponent(nextFile)}`;
-        }
-      }
-    } else if (ORIGINAL_CEREMONY_TRACKS.length > 1) {
-      const nextIdx = (playingAudio.index + 1) % ORIGINAL_CEREMONY_TRACKS.length;
-      nextSrc = `/api/original-ceremony/audio/${ORIGINAL_CEREMONY_TRACKS[nextIdx].slug}`;
-    }
-    if (nextSrc) {
-      void fetch(nextSrc, { headers: { Range: "bytes=0-262143" } }).catch(() => {});
-    }
-  }, [playingAudio, isPlaying, playbackRate]);
 
   // Decode real audio waveform peaks for the expanded practice/recording studio
   useEffect(() => {
@@ -771,21 +543,10 @@ export default function SoundCloudPlaylistClient({
   }, [showExpandedPlayer, playingAudio?.src]);
 
   const togglePlayCeremony = (idx: number) => {
-    const t = ORIGINAL_CEREMONY_TRACKS[idx];
-    const src = `/api/original-ceremony/audio/${t.slug}`;
-    if (playingAudio?.source === "ceremony" && playingAudio.index === idx) {
-      setIsPlaying((p) => !p);
-    } else {
-      setPlayingAudio({
-        source: "ceremony",
-        index: idx,
-        title: t.title,
-        artistsLine: t.artistsLine,
-        src,
-        fallbackDur: t.durationSec,
-      });
-      setIsPlaying(true);
-    }
+    const q = buildCeremonyQueue();
+    const item = q[idx];
+    if (!item) return;
+    togglePlayTrack(item, q);
   };
 
   const getMatchedDownloadedFile = (track: NotionTrackItem): string | undefined => {
@@ -802,23 +563,10 @@ export default function SoundCloudPlaylistClient({
   };
 
   const togglePlayNotion = (idx: number) => {
-    const t = notionTracks[idx];
-    const file = getMatchedDownloadedFile(t);
-    if (!file) return;
-    const src = `/api/original-ceremony/youtube?file=${encodeURIComponent(file)}`;
-    if (playingAudio?.source === "notion" && playingAudio.index === idx) {
-      setIsPlaying((p) => !p);
-    } else {
-      setPlayingAudio({
-        source: "notion",
-        index: idx,
-        title: t.title,
-        artistsLine: t.artistsLine,
-        src,
-        fallbackDur: 180,
-      });
-      setIsPlaying(true);
-    }
+    const q = buildNotionQueue();
+    const item = q.find((x) => x.index === idx);
+    if (!item) return;
+    togglePlayTrack(item, q);
   };
 
   const handleDownloadYoutubeMp3 = async (track: NotionTrackItem, overrideUrl?: string) => {
@@ -1137,10 +885,22 @@ export default function SoundCloudPlaylistClient({
       playingAudio.index === trackIdx &&
       targetVer.downloadedFile
     ) {
-      const nextSrc = `/api/original-ceremony/youtube?file=${encodeURIComponent(
-        targetVer.downloadedFile
-      )}`;
-      setPlayingAudio((prev) => (prev ? { ...prev, src: nextSrc } : prev));
+      const q = buildNotionQueue();
+      playTrack(
+        {
+          source: "notion",
+          index: trackIdx,
+          title: track.title,
+          artistsLine: track.artistsLine,
+          src: `/api/original-ceremony/youtube?file=${encodeURIComponent(
+            targetVer.downloadedFile
+          )}`,
+          fallbackDur: 180,
+          coverSrc: "/covers/next-ep-cover.jpg",
+          albumTitle: isEpMode ? resolvedEpTitle : ORIGINAL_CEREMONY_PLAYLIST.title,
+        },
+        q
+      );
     }
     setYtStatusMsg(`"${track.title}" 메인 버전 → [${targetVer.label}] 전환됨`);
   };
@@ -1305,10 +1065,22 @@ export default function SoundCloudPlaylistClient({
       );
 
       if (playingAudio?.source === "notion" && playingAudio.index === trackIdx) {
-        const nextSrc = `/api/original-ceremony/youtube?file=${encodeURIComponent(
-          data.filename
-        )}`;
-        setPlayingAudio((prev) => (prev ? { ...prev, src: nextSrc } : prev));
+        const q = buildNotionQueue();
+        playTrack(
+          {
+            source: "notion",
+            index: trackIdx,
+            title: track.title,
+            artistsLine: track.artistsLine,
+            src: `/api/original-ceremony/youtube?file=${encodeURIComponent(
+              data.filename
+            )}`,
+            fallbackDur: 180,
+            coverSrc: "/covers/next-ep-cover.jpg",
+            albumTitle: isEpMode ? resolvedEpTitle : ORIGINAL_CEREMONY_PLAYLIST.title,
+          },
+          q
+        );
       }
       setYtStatusMsg(`"${track.title}" 새 메인 버전 [${verLabel}] 적용 완료!`);
     } catch (err) {
@@ -1470,79 +1242,6 @@ export default function SoundCloudPlaylistClient({
     }
   };
 
-  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = Number(e.target.value);
-    if (audioRef.current) {
-      audioRef.current.currentTime = val;
-    }
-    setCurrentTime(val);
-  };
-
-  const setLoopA = () => {
-    if (!currentTrackKey) return;
-    const t = audioRef.current ? audioRef.current.currentTime : currentTime;
-    setAbLoops((prev) => {
-      const existing = prev[currentTrackKey];
-      const resetB = existing?.b !== null && existing?.b !== undefined && existing.b <= t;
-      return {
-        ...prev,
-        [currentTrackKey]: {
-          a: t,
-          b: resetB ? null : (existing?.b ?? null),
-          enabled: resetB ? false : (existing?.enabled ?? false),
-        },
-      };
-    });
-  };
-
-  const setLoopB = () => {
-    if (!currentTrackKey) return;
-    const t = audioRef.current ? audioRef.current.currentTime : currentTime;
-    setAbLoops((prev) => {
-      const existing = prev[currentTrackKey];
-      const aVal = existing?.a ?? 0;
-      const valid = t > aVal + 0.3;
-      return {
-        ...prev,
-        [currentTrackKey]: {
-          a: aVal,
-          b: t,
-          enabled: valid,
-        },
-      };
-    });
-  };
-
-  const toggleLoopEnabled = () => {
-    if (!currentTrackKey || !currentLoop || currentLoop.a === null || currentLoop.b === null) return;
-    if (currentLoop.b <= currentLoop.a) return;
-    setAbLoops((prev) => ({
-      ...prev,
-      [currentTrackKey]: {
-        ...prev[currentTrackKey],
-        enabled: !prev[currentTrackKey].enabled,
-      },
-    }));
-  };
-
-  const clearLoop = () => {
-    if (!currentTrackKey) return;
-    setAbLoops((prev) => {
-      const next = { ...prev };
-      delete next[currentTrackKey];
-      return next;
-    });
-  };
-
-  const jumpToLoopA = () => {
-    if (!currentLoop || currentLoop.a === null) return;
-    if (audioRef.current) {
-      audioRef.current.currentTime = currentLoop.a;
-    }
-    setCurrentTime(currentLoop.a);
-    setIsPlaying(true);
-  };
-
   const updateLoopPointFromClientX = (point: "a" | "b", clientX: number) => {
     const el = waveformRef.current;
     if (!el || !currentTrackKey) return;
@@ -1570,37 +1269,8 @@ export default function SoundCloudPlaylistClient({
     });
   };
 
-  const nudgeLoopPoint = (point: "a" | "b", deltaSec: number) => {
-    if (!currentTrackKey || !currentLoop) return;
-    const total = duration || playingAudio?.fallbackDur || 180;
-    setAbLoops((prev) => {
-      const cur = prev[currentTrackKey];
-      if (!cur) return prev;
-      if (point === "a" && cur.a !== null) {
-        const nextA = Math.max(0, Math.min(total, cur.a + deltaSec));
-        const valid = cur.b !== null && cur.b > nextA + 0.3;
-        return {
-          ...prev,
-          [currentTrackKey]: { ...cur, a: nextA, enabled: valid ? cur.enabled : false },
-        };
-      }
-      if (point === "b" && cur.b !== null) {
-        const nextB = Math.max(0, Math.min(total, cur.b + deltaSec));
-        const valid = cur.a !== null && nextB > cur.a + 0.3;
-        return {
-          ...prev,
-          [currentTrackKey]: { ...cur, b: nextB, enabled: valid ? cur.enabled : false },
-        };
-      }
-      return prev;
-    });
-  };
-
-  const currentPlayerTrack: CeremonyTrack = ORIGINAL_CEREMONY_TRACKS[0];
-
   return (
     <div className="min-h-screen bg-[#121212] text-white pb-28">
-      <audio ref={audioRef} preload="metadata" playsInline />
       <input
         ref={versionFileInputRef}
         type="file"
@@ -2703,204 +2373,6 @@ export default function SoundCloudPlaylistClient({
         )}
       </main>
 
-      {/* Bottom Sticky Audio Player Bar + A-B Loop */}
-      <footer className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#000000]/95 px-3 py-2.5 backdrop-blur-lg sm:px-6 sm:py-3">
-        <div className="mx-auto max-w-5xl space-y-2">
-          {/* A-B Loop Controls Bar (for recording & practice) */}
-          {playingAudio && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={setLoopA}
-                  className={`rounded-full px-2.5 py-1 font-bold transition ${
-                    currentLoop?.a !== null && currentLoop?.a !== undefined
-                      ? "bg-white/15 text-[#1DB954]"
-                      : "bg-white/10 text-zinc-300 hover:bg-white/20"
-                  }`}
-                >
-                  {currentLoop?.a !== null && currentLoop?.a !== undefined
-                    ? `A ${formatTime(currentLoop.a)}`
-                    : "A 시작 지정"}
-                </button>
-                <button
-                  type="button"
-                  onClick={setLoopB}
-                  className={`rounded-full px-2.5 py-1 font-bold transition ${
-                    currentLoop?.b !== null && currentLoop?.b !== undefined
-                      ? "bg-white/15 text-[#1DB954]"
-                      : "bg-white/10 text-zinc-300 hover:bg-white/20"
-                  }`}
-                >
-                  {currentLoop?.b !== null && currentLoop?.b !== undefined
-                    ? `B ${formatTime(currentLoop.b)}`
-                    : "B 끝 지정"}
-                </button>
-                {currentLoop?.a !== null &&
-                  currentLoop?.a !== undefined &&
-                  currentLoop?.b !== null &&
-                  currentLoop?.b !== undefined &&
-                  currentLoop.b > currentLoop.a && (
-                    <button
-                      type="button"
-                      onClick={toggleLoopEnabled}
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-bold transition ${
-                        currentLoop.enabled
-                          ? "bg-[#1DB954] text-black"
-                          : "bg-white/10 text-zinc-300 hover:bg-white/20"
-                      }`}
-                    >
-                      <Repeat className="h-3 w-3" />
-                      {currentLoop.enabled ? "구간 반복 ON" : "구간 반복 OFF"}
-                    </button>
-                  )}
-                {currentLoop?.a !== null && currentLoop?.a !== undefined && (
-                  <button
-                    type="button"
-                    onClick={jumpToLoopA}
-                    className="rounded-full bg-white/10 px-2.5 py-1 font-semibold text-zinc-200 hover:bg-white/20"
-                  >
-                    A로 이동
-                  </button>
-                )}
-                {currentLoop && (
-                  <button
-                    type="button"
-                    onClick={clearLoop}
-                    aria-label="구간 해제"
-                    className="rounded-full p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
-                    title="구간 반복 해제"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-              <span className="hidden text-[10px] text-[#727272] sm:inline">
-                곡별 구간 설정 자동 저장
-              </span>
-            </div>
-          )}
-
-          <div className="flex items-center gap-3 sm:gap-4">
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={playPrevTrack}
-                aria-label="이전 곡"
-                className="p-2 text-[#b3b3b3] hover:text-white"
-              >
-                <SkipBack className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (playingAudio) {
-                    setIsPlaying((p) => !p);
-                  } else {
-                    playNextTrack();
-                  }
-                }}
-                aria-label={isPlaying ? "일시정지" : "재생"}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-black transition hover:scale-105"
-              >
-                {isPlaying ? (
-                  <Pause className="h-4 w-4 fill-current" />
-                ) : (
-                  <Play className="ml-0.5 h-4 w-4 fill-current" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={playNextTrack}
-                aria-label="다음 곡"
-                className="p-2 text-[#b3b3b3] hover:text-white"
-              >
-                <SkipForward className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div
-              onClick={() => playingAudio && setShowExpandedPlayer(true)}
-              className={`min-w-0 flex-1 ${playingAudio ? "cursor-pointer" : ""}`}
-              title={playingAudio ? "눌러서 파형 & 구간 반복 스튜디오 열기" : undefined}
-            >
-              <div className="mb-1 flex items-center justify-between gap-2 text-xs">
-                <span className="flex min-w-0 items-center gap-1.5 font-semibold text-white">
-                  <span className="truncate">
-                    {playingAudio
-                      ? `${playingAudio.title} — ${playingAudio.artistsLine}`
-                      : `${currentPlayerTrack.slug}. ${currentPlayerTrack.title} — ${currentPlayerTrack.artistsLine}`}
-                  </span>
-                  {playingAudio && (
-                    <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[#1DB954]" />
-                  )}
-                </span>
-                <span className="shrink-0 font-mono text-[#b3b3b3]">
-                  {formatTime(currentTime)} /{" "}
-                  {formatTime(
-                    duration || playingAudio?.fallbackDur || currentPlayerTrack.durationSec
-                  )}
-                </span>
-              </div>
-              <div
-                className="relative flex items-center"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {currentLoop?.a !== null &&
-                  currentLoop?.a !== undefined &&
-                  currentLoop?.b !== null &&
-                  currentLoop?.b !== undefined &&
-                  (duration || playingAudio?.fallbackDur || 0) > 0 && (
-                    <div
-                      className="pointer-events-none absolute h-1 rounded-full bg-[#1DB954]/50"
-                      style={{
-                        left: `${Math.min(
-                          100,
-                          (currentLoop.a / (duration || playingAudio?.fallbackDur || 1)) * 100
-                        )}%`,
-                        width: `${Math.max(
-                          0,
-                          Math.min(
-                            100,
-                            ((currentLoop.b - currentLoop.a) /
-                              (duration || playingAudio?.fallbackDur || 1)) *
-                              100
-                          )
-                        )}%`,
-                      }}
-                    />
-                  )}
-                <input
-                  type="range"
-                  min={0}
-                  max={
-                    duration || playingAudio?.fallbackDur || currentPlayerTrack.durationSec
-                  }
-                  value={currentTime}
-                  onChange={handleSeek}
-                  aria-label="재생 위치"
-                  className="relative z-10 h-1.5 w-full cursor-pointer accent-[#1DB954]"
-                />
-              </div>
-            </div>
-
-            {playingAudio && (
-              <button
-                type="button"
-                onClick={() => setShowExpandedPlayer(true)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#1DB954]/50 bg-[#1DB954]/20 px-3 py-1.5 text-[11px] font-bold text-[#1DB954] transition hover:bg-[#1DB954] hover:text-black"
-                title="파형 & 구간 반복 열기"
-              >
-                <ChevronUp className="h-3.5 w-3.5" />
-                <span>파형</span>
-              </button>
-            )}
-
-            <Volume2 className="hidden h-4 w-4 shrink-0 text-[#b3b3b3] sm:block" />
-          </div>
-        </div>
-      </footer>
-
       {/* Expanded Spotify Now-Playing & Waveform Practice Studio + Lyrics Notepad */}
       {showExpandedPlayer && playingAudio && (
         <div className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-gradient-to-b from-[#3d1e19] via-[#121212] to-[#000000] px-4 py-5 text-white sm:px-8">
@@ -2997,11 +2469,7 @@ export default function SoundCloudPlaylistClient({
                     Math.min(1, (e.clientX - rect.left) / rect.width)
                   );
                   const total = duration || playingAudio.fallbackDur || 180;
-                  const targetTime = ratio * total;
-                  if (audioRef.current) {
-                    audioRef.current.currentTime = targetTime;
-                  }
-                  setCurrentTime(targetTime);
+                  seekTo(ratio * total);
                 }}
               >
                 {(() => {

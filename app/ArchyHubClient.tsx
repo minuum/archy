@@ -492,7 +492,7 @@ export default function ArchyHubClient() {
   };
 
   return (
-    <div className="min-h-screen bg-[#121212] text-white">
+    <div className="min-h-screen bg-[#121212] text-white pb-28">
       {/* Spotify-style Atmospheric Header */}
       <header className="bg-gradient-to-b from-[#1f422e]/65 via-[#181818]/90 to-[#121212] pt-6 pb-4">
         <div className="mx-auto max-w-6xl px-4 sm:px-8">
