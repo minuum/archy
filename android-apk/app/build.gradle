@@ -2,6 +2,8 @@ plugins {
     id 'com.android.application'
 }
 
+def runNum = (System.getenv("GITHUB_RUN_NUMBER") ?: "10").toInteger()
+
 android {
     namespace 'com.ein.archy'
     compileSdk 34
@@ -10,14 +12,23 @@ android {
         applicationId "com.ein.archy"
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode runNum
+        versionName "1.0.${runNum}"
+    }
+
+    signingConfigs {
+        archy {
+            storeFile file("archy-signing.jks")
+            storePassword "archy2026ein"
+            keyAlias "archy"
+            keyPassword "archy2026ein"
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.archy
         }
     }
 
