@@ -518,14 +518,25 @@ export default function ArchyHubClient() {
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowCreate((v) => !v)}
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-full bg-[#1DB954] px-6 py-2.5 text-sm font-bold text-black shadow-xl transition hover:scale-[1.02] hover:bg-[#1ed760]"
-            >
-              <FolderPlus className="h-4 w-4" />
-              새 EP 만들기
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <a
+                href="https://github.com/minuum/archy/releases/latest/download/archy.apk"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-full border border-white/15 bg-[#242424] px-5 py-2.5 text-sm font-bold text-white transition hover:border-[#1DB954] hover:text-[#1DB954]"
+                title="안드로이드 APK 다운로드"
+              >
+                APK 다운로드
+              </a>
+              <button
+                type="button"
+                onClick={() => setShowCreate((v) => !v)}
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-full bg-[#1DB954] px-6 py-2.5 text-sm font-bold text-black shadow-xl transition hover:scale-[1.02] hover:bg-[#1ed760]"
+              >
+                <FolderPlus className="h-4 w-4" />
+                새 EP 만들기
+              </button>
+            </div>
           </div>
 
           {showCreate && (

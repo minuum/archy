@@ -9,9 +9,11 @@ import {
   ArrowUp,
   ChevronDown,
   ChevronUp,
+  CheckCircle2,
   Copy,
   Download,
   ExternalLink,
+  HardDriveDownload,
   Image as ImageIcon,
   Layers,
   Link2,
@@ -145,6 +147,8 @@ export default function SoundCloudPlaylistClient({
   const [downloadedFiles, setDownloadedFiles] = useState<string[]>([]);
   const [downloadingIds, setDownloadingIds] = useState<Record<string, boolean>>({});
   const [analyzingIds, setAnalyzingIds] = useState<Record<string, boolean>>({});
+  const [offlineCachedSrcs, setOfflineCachedSrcs] = useState<Record<string, boolean>>({});
+  const [offlineBusySrcs, setOfflineBusySrcs] = useState<Record<string, boolean>>({});
   const [ytStatusMsg, setYtStatusMsg] = useState<string | null>(null);
   const [canExtract, setCanExtract] = useState(true);
   const [abLoops, setAbLoops] = useState<Record<string, AbLoopSetting>>({});
@@ -225,6 +229,22 @@ export default function SoundCloudPlaylistClient({
       }
     } catch {
       // ignore
+    }
+
+    // Scan already-cached offline audio files
+    if (typeof window !== "undefined" && "caches" in window) {
+      caches
+        .open("archy-offline-audio-v1")
+        .then((cache) => cache.keys())
+        .then((reqs) => {
+          const map: Record<string, boolean> = {};
+          for (const req of reqs) {
+            const u = new URL(req.url);
+            map[`${u.pathname}${u.search}`] = true;
+          }
+          setOfflineCachedSrcs(map);
+        })
+        .catch(() => {});
     }
 
     fetch("/api/original-ceremony/youtube")
@@ -910,6 +930,52 @@ export default function SoundCloudPlaylistClient({
     } finally {
       setUploadingFiles(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const toggleOfflineSave = async (src: string, title: string) => {
+    if (typeof window === "undefined" || !("caches" in window)) {
+      setYtStatusMsg("이 브라우저에서는 오프라인 저장(Cache API)을 지원하지 않습니다.");
+      return;
+    }
+    const absUrl = new URL(src, window.location.origin).href;
+    setOfflineBusySrcs((prev) => ({ ...prev, [src]: true }));
+    try {
+      const cache = await caches.open("archy-offline-audio-v1");
+      if (offlineCachedSrcs[src]) {
+        await cache.delete(absUrl);
+        setOfflineCachedSrcs((prev) => {
+          const next = { ...prev };
+          delete next[src];
+          return next;
+        });
+        setYtStatusMsg(`"${title}" 오프라인 캐시 삭제됨`);
+      } else {
+        setYtStatusMsg(`"${title}" 오프라인 음원 저장 중...`);
+        const res = await fetch(absUrl);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        await cache.put(absUrl, res);
+        setOfflineCachedSrcs((prev) => ({ ...prev, [src]: true }));
+        setYtStatusMsg(`"${title}" 오프라인 저장 완료! (비행기 모드에서도 재생 가능)`);
+      }
+    } catch (err) {
+      setYtStatusMsg(
+        `오프라인 저장 오류 (${title}): ${err instanceof Error ? err.message : "실패"}`
+      );
+    } finally {
+      setOfflineBusySrcs((prev) => ({ ...prev, [src]: false }));
+    }
+  };
+
+  const handleBatchOfflineSaveAll = async () => {
+    if (typeof window === "undefined" || !("caches" in window)) return;
+    for (const track of notionTracks) {
+      const file = getMatchedDownloadedFile(track);
+      if (!file) continue;
+      const src = `/api/original-ceremony/youtube?file=${encodeURIComponent(file)}`;
+      if (!offlineCachedSrcs[src]) {
+        await toggleOfflineSave(src, track.title);
+      }
     }
   };
 
@@ -1782,6 +1848,15 @@ export default function SoundCloudPlaylistClient({
                   </button>
                   <button
                     type="button"
+                    onClick={handleBatchOfflineSaveAll}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#1DB954] hover:text-[#1DB954]"
+                    title="모든 곡을 기기에 오프라인 저장 (인터넷 없이 재생 가능)"
+                  >
+                    <HardDriveDownload className="h-3.5 w-3.5 text-[#1DB954]" />
+                    전체 오프라인 저장
+                  </button>
+                  <button
+                    type="button"
                     onClick={addBlankNotionTrack}
                     className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#1DB954]"
                   >
@@ -2009,8 +2084,40 @@ export default function SoundCloudPlaylistClient({
                           </span>
                         </button>
 
-                        {matchedFile && (
+                        {matchedFile && (() => {
+                          const trackSrc = `/api/original-ceremony/youtube?file=${encodeURIComponent(
+                            matchedFile
+                          )}`;
+                          const isOfflineSaved = !!offlineCachedSrcs[trackSrc];
+                          const isOfflineBusy = !!offlineBusySrcs[trackSrc];
+                          return (
                           <>
+                            <button
+                              type="button"
+                              disabled={isOfflineBusy}
+                              onClick={() => void toggleOfflineSave(trackSrc, track.title)}
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1.5 text-[11px] font-bold transition ${
+                                isOfflineSaved
+                                  ? "border-[#1DB954]/60 bg-[#1DB954]/20 text-[#1DB954]"
+                                  : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:border-[#1DB954] hover:text-[#1DB954]"
+                              }`}
+                              title={
+                                isOfflineSaved
+                                  ? "오프라인 저장됨 (클릭 시 삭제)"
+                                  : "기기에 오프라인 저장"
+                              }
+                            >
+                              {isOfflineBusy ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : isOfflineSaved ? (
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                              ) : (
+                                <HardDriveDownload className="h-3.5 w-3.5" />
+                              )}
+                              <span className="hidden sm:inline">
+                                {isOfflineSaved ? "오프라인" : "저장"}
+                              </span>
+                            </button>
                             <button
                               type="button"
                               disabled={!!analyzingIds[track.id]}
@@ -2035,7 +2142,8 @@ export default function SoundCloudPlaylistClient({
                               <Download className="h-3.5 w-3.5" />
                             </a>
                           </>
-                        )}
+                          );
+                        })()}
                       </div>
                     </div>
 
