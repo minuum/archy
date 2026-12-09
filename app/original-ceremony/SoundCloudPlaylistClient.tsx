@@ -617,6 +617,13 @@ export default function SoundCloudPlaylistClient({
     const win = window as unknown as {
       ArchyAndroidMedia?: {
         updateState?: (title: string, artist: string, playing: boolean) => void;
+        updateStateWithTime?: (
+          title: string,
+          artist: string,
+          playing: boolean,
+          durationMs: number,
+          positionMs: number
+        ) => void;
       };
       __archyMediaAction?: (action: string) => void;
     };
@@ -626,13 +633,32 @@ export default function SoundCloudPlaylistClient({
       else if (action === "toggle") setIsPlaying((p) => !p);
       else if (action === "next") playNextRef.current();
       else if (action === "prev") playPrevRef.current();
+      else if (action.startsWith("seek:") && audioRef.current) {
+        const sec = Number(action.slice(5));
+        if (Number.isFinite(sec)) {
+          audioRef.current.currentTime = sec;
+          setCurrentTime(sec);
+        }
+      }
     };
-    win.ArchyAndroidMedia?.updateState?.(
-      playingAudio.title,
-      playingAudio.artistsLine,
-      isPlaying
-    );
-  }, [playingAudio, isPlaying, isEpMode, resolvedEpTitle]);
+    const totalMs = Math.round((duration || playingAudio.fallbackDur || 180) * 1000);
+    const posMs = Math.round((audioRef.current?.currentTime || currentTime || 0) * 1000);
+    if (win.ArchyAndroidMedia?.updateStateWithTime) {
+      win.ArchyAndroidMedia.updateStateWithTime(
+        playingAudio.title,
+        playingAudio.artistsLine,
+        isPlaying,
+        totalMs,
+        posMs
+      );
+    } else {
+      win.ArchyAndroidMedia?.updateState?.(
+        playingAudio.title,
+        playingAudio.artistsLine,
+        isPlaying
+      );
+    }
+  }, [playingAudio, isPlaying, isEpMode, resolvedEpTitle, duration]);
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
