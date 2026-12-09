@@ -612,6 +612,26 @@ export default function SoundCloudPlaylistClient({
         setCurrentTime(details.seekTime);
       }
     });
+
+    // Native Android APK MediaSession bridge (status bar & lockscreen controls inside WebView)
+    const win = window as unknown as {
+      ArchyAndroidMedia?: {
+        updateState?: (title: string, artist: string, playing: boolean) => void;
+      };
+      __archyMediaAction?: (action: string) => void;
+    };
+    win.__archyMediaAction = (action: string) => {
+      if (action === "play") setIsPlaying(true);
+      else if (action === "pause") setIsPlaying(false);
+      else if (action === "toggle") setIsPlaying((p) => !p);
+      else if (action === "next") playNextRef.current();
+      else if (action === "prev") playPrevRef.current();
+    };
+    win.ArchyAndroidMedia?.updateState?.(
+      playingAudio.title,
+      playingAudio.artistsLine,
+      isPlaying
+    );
   }, [playingAudio, isPlaying, isEpMode, resolvedEpTitle]);
 
   useEffect(() => {
