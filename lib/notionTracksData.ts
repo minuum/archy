@@ -19,6 +19,7 @@ export interface NotionTrackItem {
   bpm: number;
   musicKey: string;
   youtubeUrl: string;
+  youtubeTitle?: string;
   audioUrl?: string;
   notionUrl: string;
   lyrics: string;

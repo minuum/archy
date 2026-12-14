@@ -380,8 +380,21 @@ export default function ArchyHubClient() {
       let newTracks: NotionTrackItem[] = [];
 
       if (isYt || isDirectAudio) {
+        let fetchedYtTitle = "";
+        if (isYt) {
+          try {
+            const metaRes = await fetch("/api/original-ceremony/youtube", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ url, metaOnly: true }),
+            });
+            const metaData = await safeReadJson<{ youtubeTitle?: string }>(metaRes);
+            if (metaData.youtubeTitle) fetchedYtTitle = metaData.youtubeTitle;
+          } catch {}
+        }
         const title =
           quickTitle.trim() ||
+          fetchedYtTitle ||
           (isYt ? `YouTube Track ${nextNum}` : `Audio Track ${nextNum}`);
         newTracks = [
           {
@@ -393,6 +406,7 @@ export default function ArchyHubClient() {
             bpm: 120,
             musicKey: "-",
             youtubeUrl: isYt ? url : "",
+            youtubeTitle: fetchedYtTitle || undefined,
             audioUrl: isDirectAudio ? url : "",
             notionUrl: "",
             lyrics: "",

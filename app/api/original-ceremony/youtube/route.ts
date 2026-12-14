@@ -63,9 +63,28 @@ function hasFfmpegBin(): boolean {
   }
 }
 
+async function fetchYoutubeOEmbedTitle(rawUrl: string): Promise<string> {
+  try {
+    const clean = cleanYoutubeUrl(rawUrl);
+    const res = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(clean)}&format=json`,
+      { signal: AbortSignal.timeout(5000) }
+    );
+    if (!res.ok) return "";
+    const json = (await res.json()) as { title?: string };
+    return json.title?.trim() || "";
+  } catch {
+    return "";
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as { url?: string; title?: string };
+    const body = (await req.json()) as {
+      url?: string;
+      title?: string;
+      metaOnly?: boolean;
+    };
     const rawUrl = body.url?.trim();
     if (!rawUrl) {
       return NextResponse.json(
@@ -74,41 +93,65 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const isYt = isYoutubeUrl(rawUrl);
+    const youtubeTitle = isYt ? await fetchYoutubeOEmbedTitle(rawUrl) : "";
+
+    if (body.metaOnly) {
+      return NextResponse.json({ ok: true, youtubeTitle });
+    }
+
     fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
 
-    const baseName = body.title
-      ? sanitizeFilename(body.title)
+    const resolvedTitle = body.title?.trim() || youtubeTitle || "";
+    const baseName = resolvedTitle
+      ? sanitizeFilename(resolvedTitle)
       : `track_${Date.now()}`;
     const finalMp3 = path.join(DOWNLOAD_DIR, `${baseName}.mp3`);
 
-    if (isYoutubeUrl(rawUrl)) {
+    if (isYt) {
       const cleanUrl = cleanYoutubeUrl(rawUrl);
       const outTemplate = path.join(DOWNLOAD_DIR, `${baseName}.%(ext)s`);
 
-      await execFileAsync(
-        YTDLP_BIN,
-        [
-          "--no-playlist",
-          "--ffmpeg-location",
-          FFMPEG_BIN,
-          "-f",
-          "bestaudio/best",
-          "-x",
-          "--audio-format",
-          "mp3",
-          "--audio-quality",
-          "0",
-          "--postprocessor-args",
-          "ffmpeg:-b:a 320k -ar 48000",
-          "--embed-thumbnail",
-          "--add-metadata",
-          "-o",
-          outTemplate,
-          "--force-overwrites",
-          cleanUrl,
-        ],
-        { timeout: 120_000 }
-      );
+      const args = [
+        "--no-playlist",
+        "--js-runtimes",
+        "node",
+        "--extractor-args",
+        "youtube:player_client=android_vr,tv_embedded,web",
+        ...(FFMPEG_BIN.startsWith("/") ? ["--ffmpeg-location", FFMPEG_BIN] : []),
+        "-f",
+        "bestaudio/best",
+        "-x",
+        "--audio-format",
+        "mp3",
+        "--audio-quality",
+        "0",
+        "--postprocessor-args",
+        "ffmpeg:-b:a 320k -ar 48000",
+        "--embed-thumbnail",
+        "--add-metadata",
+        "-o",
+        outTemplate,
+        "--force-overwrites",
+        cleanUrl,
+      ];
+
+      try {
+        await execFileAsync(YTDLP_BIN, args, { timeout: 120_000 });
+      } catch (ytErr) {
+        const msg = ytErr instanceof Error ? ytErr.message : String(ytErr);
+        if (/429|403|Too Many Requests|Sign in to confirm/i.test(msg)) {
+          return NextResponse.json(
+            {
+              error:
+                "유튜브가 클라우드 서버(Render) IP를 일시 차단(403/429)했습니다. 집 맥(localhost:3000)에서 추출하거나 '폰 파일 업로드'를 이용해 주세요.",
+              youtubeTitle,
+            },
+            { status: 502 }
+          );
+        }
+        throw ytErr;
+      }
     } else {
       // Direct audio URL (e.g. Notion S3 audio/file block or .mp3/.wav/.m4a link)
       const res = await fetch(rawUrl);
@@ -165,6 +208,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       filename,
+      youtubeTitle,
       sizeBytes: stat.size,
       uploadedToFirebase,
       localPath: `Original Ceremony/youtube_downloads/${filename}`,

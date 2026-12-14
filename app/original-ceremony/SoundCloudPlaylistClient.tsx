@@ -1126,17 +1126,29 @@ export default function SoundCloudPlaylistClient({
     try {
       // If it's a direct YouTube link, add it straight as a track (and extract if title given or ready)
       if (/youtu\.?be|youtube\.com/i.test(val)) {
+        let fetchedYtTitle = "";
+        try {
+          const metaRes = await fetch("/api/original-ceremony/youtube", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url: val, metaOnly: true }),
+          });
+          const metaData = await safeReadJson<{ youtubeTitle?: string }>(metaRes);
+          if (metaData.youtubeTitle) fetchedYtTitle = metaData.youtubeTitle;
+        } catch {}
+
         const newId = `yt-${Date.now()}`;
         const nextNum = notionTracks.length + 1;
         const newTrack: NotionTrackItem = {
           id: newId,
           slug: `n${String(nextNum).padStart(2, "0")}`,
-          title: importTitle.trim() || `YouTube Track ${nextNum}`,
+          title: importTitle.trim() || fetchedYtTitle || `YouTube Track ${nextNum}`,
           artistsLine: importArtists.trim() || "EIN",
           genre: "Hip-Hop / Type Beat",
           bpm: 120,
           musicKey: "-",
           youtubeUrl: val,
+          youtubeTitle: fetchedYtTitle || undefined,
           audioUrl: "",
           notionUrl: "",
           lyrics: "",
@@ -2081,6 +2093,11 @@ export default function SoundCloudPlaylistClient({
                               </a>
                             )}
                           </div>
+                          {track.youtubeTitle && (
+                            <p className="sm:col-span-3 text-[11px] text-zinc-400 px-1">
+                              유튜브 원제목: <span className="text-zinc-200">{track.youtubeTitle}</span>
+                            </p>
+                          )}
 
                           <div className="flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
                             <Music className="h-4 w-4 shrink-0 text-[#1ed760]" />
