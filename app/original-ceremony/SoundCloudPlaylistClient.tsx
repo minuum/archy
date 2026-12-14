@@ -2140,7 +2140,7 @@ export default function SoundCloudPlaylistClient({
                               메모 / 가사 편집
                             </span>
                             <textarea
-                              rows={6}
+                              rows={10}
                               value={track.lyrics}
                               onChange={(e) =>
                                 updateNotionTrack(track.id, { lyrics: e.target.value })
@@ -2751,7 +2751,7 @@ export default function SoundCloudPlaylistClient({
               </div>
 
               {/* Right Column: Live Lyrics Notepad */}
-              <div className="flex min-h-[340px] flex-col rounded-2xl bg-black/45 p-4 ring-1 ring-white/10 lg:col-span-5 lg:min-h-[520px]">
+              <div className="flex min-h-[520px] flex-col rounded-2xl bg-black/45 p-4 ring-1 ring-white/10 lg:col-span-5 lg:min-h-[580px]">
                 {(() => {
                   const activeNotion =
                     playingAudio.source === "notion"
@@ -2905,7 +2905,7 @@ export default function SoundCloudPlaylistClient({
                           }
                         }}
                         placeholder="가사·박자 메모 입력 (@now → 현재 시각, @pos → 곡 재생 위치 자동 변환)"
-                        className="w-full flex-1 resize-none rounded-xl bg-white/[0.03] p-3.5 text-sm leading-7 text-zinc-100 placeholder:text-zinc-500 focus:bg-white/[0.06] focus:outline-none focus:ring-1 focus:ring-[#1DB954]"
+                        className="min-h-[430px] w-full flex-1 resize-none rounded-xl bg-white/[0.03] p-3.5 text-sm leading-7 text-zinc-100 placeholder:text-zinc-500 focus:bg-white/[0.06] focus:outline-none focus:ring-1 focus:ring-[#1DB954]"
                       />
                     </>
                   );
