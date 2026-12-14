@@ -114,52 +114,46 @@ export function analyzeAudioFile(filePath: string): AudioAnalysisResult {
   const vec = essentia.arrayToVector(samples);
 
   try {
-    // Run Essentia KeyExtractor with both bgate & edma profiles (industry standard for hip-hop/pop/EDM)
-    const keyBgate = essentia.KeyExtractor(
-      vec,
-      true,
-      4096,
-      4096,
-      12,
-      3500,
-      60,
-      25,
-      0.2,
-      "bgate",
-      44100,
-      0.0001,
-      440,
-      "cosine",
-      "hann"
-    );
-    const keyEdma = essentia.KeyExtractor(
-      vec,
-      true,
-      4096,
-      4096,
-      12,
-      3500,
-      60,
-      25,
-      0.2,
-      "edma",
-      44100,
-      0.0001,
-      440,
-      "cosine",
-      "hann"
-    );
+    // Run Essentia KeyExtractor across 4 complementary MIR profiles (temperley, bgate, edma, krumhansl)
+    const profiles = ["temperley", "bgate", "edma", "krumhansl"] as const;
+    const candidates = profiles.map((prof) => {
+      const res = essentia.KeyExtractor(
+        vec,
+        true,
+        4096,
+        4096,
+        12,
+        3500,
+        60,
+        25,
+        0.2,
+        prof,
+        44100,
+        0.0001,
+        440,
+        "cosine",
+        "hann"
+      );
+      return {
+        key: String(res.key),
+        scale: String(res.scale),
+        strength: Number(res.strength || 0),
+      };
+    });
 
-    const bestKeyObj =
-      (keyEdma?.strength ?? 0) > (keyBgate?.strength ?? 0) ? keyEdma : keyBgate;
-    const otherKeyObj = bestKeyObj === keyEdma ? keyBgate : keyEdma;
+    candidates.sort((a, b) => b.strength - a.strength);
+    const bestKeyObj = candidates[0];
+    const otherKeyObj =
+      candidates.find(
+        (c) => c.key !== bestKeyObj.key || c.scale !== bestKeyObj.scale
+      ) || candidates[1];
 
-    const rawPair = `${bestKeyObj.key} ${String(bestKeyObj.scale).toLowerCase()}`;
+    const rawPair = `${bestKeyObj.key} ${bestKeyObj.scale.toLowerCase()}`;
     const musicKey = `${bestKeyObj.key} ${formatScale(bestKeyObj.scale)}`;
     const altKey = `${otherKeyObj.key} ${formatScale(otherKeyObj.scale)}`;
     const camelot = CAMELOT_MAP[rawPair] || "-";
     const confidence = Math.round(
-      Math.max(1, Math.min(99, (bestKeyObj.strength || 0.7) * 100))
+      Math.max(1, Math.min(99, bestKeyObj.strength * 100))
     );
 
     const bpmRes = essentia.PercivalBpmEstimator(
