@@ -42,6 +42,43 @@ const CAMELOT_MAP: Record<string, string> = {
   "B minor": "10A",
 };
 
+const RELATIVE_KEY_MAP: Record<string, string> = {
+  "C major": "A Minor (8A)",
+  "C# major": "Bb Minor (3A)",
+  "Db major": "Bb Minor (3A)",
+  "D major": "B Minor (10A)",
+  "Eb major": "C Minor (5A)",
+  "D# major": "C Minor (5A)",
+  "E major": "C# Minor (12A)",
+  "F major": "D Minor (7A)",
+  "F# major": "Eb Minor (2A)",
+  "Gb major": "Eb Minor (2A)",
+  "G major": "E Minor (9A)",
+  "Ab major": "F Minor (4A)",
+  "G# major": "F Minor (4A)",
+  "A major": "F# Minor (11A)",
+  "Bb major": "G Minor (6A)",
+  "A# major": "G Minor (6A)",
+  "B major": "Ab Minor (1A)",
+  "C minor": "Eb Major (5B)",
+  "C# minor": "E Major (12B)",
+  "Db minor": "E Major (12B)",
+  "D minor": "F Major (7B)",
+  "Eb minor": "F# Major (2B)",
+  "D# minor": "F# Major (2B)",
+  "E minor": "G Major (9B)",
+  "F minor": "Ab Major (4B)",
+  "F# minor": "A Major (11B)",
+  "Gb minor": "A Major (11B)",
+  "G minor": "Bb Major (6B)",
+  "Ab minor": "B Major (1B)",
+  "G# minor": "B Major (1B)",
+  "A minor": "C Major (8B)",
+  "Bb minor": "Db Major (3B)",
+  "A# minor": "Db Major (3B)",
+  "B minor": "D Major (10B)",
+};
+
 export interface AudioAnalysisResult {
   musicKey: string;
   camelot: string;
@@ -118,12 +155,13 @@ export function analyzeAudioFile(filePath: string): AudioAnalysisResult {
   const vec = essentia.arrayToVector(samples);
 
   try {
-    // Weighted consensus voting across 4 MIR profiles (prevents any single profile bias)
+    // Tunebat-aligned weighted consensus: prioritize modern Hip-Hop/Pop/EDM profiles (edma, shaath, krumhansl)
     const profiles = [
-      { name: "temperley", weight: 1.15 },
+      { name: "edma", weight: 1.35 },
+      { name: "shaath", weight: 1.25 },
       { name: "krumhansl", weight: 1.1 },
       { name: "bgate", weight: 0.95 },
-      { name: "edma", weight: 0.95 },
+      { name: "temperley", weight: 0.7 },
     ] as const;
 
     const votes = new Map<
@@ -170,7 +208,7 @@ export function analyzeAudioFile(filePath: string): AudioAnalysisResult {
     const altKey =
       otherKeyObj !== bestKeyObj
         ? `${otherKeyObj.key} ${otherKeyObj.scale}${altCamelot ? ` (${altCamelot})` : ""}`
-        : "-";
+        : RELATIVE_KEY_MAP[rawPair] || "-";
     const camelot = CAMELOT_MAP[rawPair] || "-";
     const confidence = Math.round(
       Math.max(1, Math.min(99, bestKeyObj.maxStrength * 100))

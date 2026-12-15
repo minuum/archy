@@ -20,7 +20,7 @@ const LOCAL_CACHE_PATH = path.resolve(
   process.cwd(),
   "Original Ceremony/.archy_analyze_cache.json"
 );
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v3";
 
 type AnalyzeCacheMap = Record<string, AudioAnalysisResult>;
 
