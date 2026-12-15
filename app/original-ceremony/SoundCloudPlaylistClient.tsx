@@ -114,6 +114,7 @@ export default function SoundCloudPlaylistClient({
   const waveformRef = useRef<HTMLDivElement | null>(null);
   const draggingHandleRef = useRef<"a" | "b" | null>(null);
   const [uploadingFiles, setUploadingFiles] = useState(false);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
 
   const {
     playingAudio,
@@ -710,14 +711,23 @@ export default function SoundCloudPlaylistClient({
 
   const handleUploadAudioFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    const validFiles = Array.from(files).filter(
+      (f) =>
+        f.type.startsWith("audio/") ||
+        /\.(mp3|wav|m4a|aac|flac|ogg|webm|opus)$/i.test(f.name)
+    );
+    if (validFiles.length === 0) {
+      setImportError("MP3, WAV, M4A 등 오디오 파일만 추가할 수 있습니다.");
+      return;
+    }
     setUploadingFiles(true);
     setImportError(null);
 
     try {
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
+      for (let i = 0; i < validFiles.length; i++) {
+        const file = validFiles[i];
         const customTitle =
-          files.length === 1 && importTitle.trim() ? importTitle.trim() : "";
+          validFiles.length === 1 && importTitle.trim() ? importTitle.trim() : "";
         const displayTitle =
           customTitle || file.name.replace(/\.[^.]+$/, "") || `Track ${notionTracks.length + i + 1}`;
         setYtStatusMsg(`"${displayTitle}" 업로드 & 320kbps MP3 변환 중...`);
@@ -1603,9 +1613,44 @@ export default function SoundCloudPlaylistClient({
       {/* Main Content */}
       <main className="mx-auto max-w-5xl px-6 py-8">
         {activeTab === "notion" ? (
-          <div className="space-y-5">
+          <div
+            className="space-y-5"
+            onDragEnter={(e) => {
+              if (e.dataTransfer?.types?.includes("Files")) {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDraggingFiles(true);
+              }
+            }}
+            onDragOver={(e) => {
+              if (e.dataTransfer?.types?.includes("Files")) {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDraggingFiles(true);
+              }
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                setIsDraggingFiles(false);
+              }
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsDraggingFiles(false);
+              if (e.dataTransfer?.files?.length) {
+                void handleUploadAudioFiles(e.dataTransfer.files);
+              }
+            }}
+          >
             {/* Import & Batch Toolbar */}
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-3">
+            <div
+              className={`rounded-xl border p-4 space-y-3 transition ${
+                isDraggingFiles
+                  ? "border-dashed border-[#1DB954] bg-[#1DB954]/10 shadow-[0_0_0_2px_rgba(29,185,84,0.25)]"
+                  : "border-zinc-800 bg-zinc-900/70"
+              }`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-zinc-300">
                   <Link2 className="h-4 w-4 text-[#1ed760]" />
@@ -1720,6 +1765,22 @@ export default function SoundCloudPlaylistClient({
                   )}
                   폰 파일 업로드
                 </button>
+              </div>
+
+              <div
+                onClick={() => !uploadingFiles && fileInputRef.current?.click()}
+                className={`flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed px-3 py-2 text-xs transition ${
+                  isDraggingFiles
+                    ? "border-[#1DB954] bg-[#1DB954]/15 font-bold text-[#1ed760]"
+                    : "border-zinc-700/80 bg-zinc-950/60 text-zinc-400 hover:border-[#1DB954]/70 hover:text-zinc-200"
+                }`}
+              >
+                <Upload className="h-3.5 w-3.5 text-[#1DB954]" />
+                <span>
+                  {isDraggingFiles
+                    ? "여기에 파일을 놓으면 바로 업로드 & 키/BPM 분석됩니다!"
+                    : "MP3 · WAV · M4A 파일을 여기에 드래그 앤 드롭하거나 클릭해 추가"}
+                </span>
               </div>
 
               {importError && (
