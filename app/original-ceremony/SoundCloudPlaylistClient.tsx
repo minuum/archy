@@ -316,6 +316,11 @@ export default function SoundCloudPlaylistClient({
                 }
               } catch {}
               const localById = new Map(localExisting.map((t) => [t.id, t]));
+              let preferredVersions: Record<string, string> = {};
+              try {
+                const prefRaw = localStorage.getItem("archy_preferred_versions_v1");
+                if (prefRaw) preferredVersions = JSON.parse(prefRaw) as Record<string, string>;
+              } catch {}
               const DEFAULT_KARMA_LYRICS = "What Else\nWhat Else\nWhat Else\nWhat Else";
 
               const normalized = cloudTracks.map((t) => {
@@ -325,10 +330,30 @@ export default function SoundCloudPlaylistClient({
                 const localHasCustom =
                   localMatch?.lyrics?.trim() &&
                   localMatch.lyrics.trim() !== DEFAULT_KARMA_LYRICS;
+
+                const wantedVerId =
+                  preferredVersions[t.id] || localMatch?.activeVersionId;
+                const matchedVer =
+                  wantedVerId && Array.isArray(t.versions)
+                    ? t.versions.find((v) => v.id === wantedVerId)
+                    : undefined;
+
                 return {
                   ...t,
-                  downloadedFile: t.downloadedFile || initialFileById.get(t.id),
-                  lyrics: cloudIsDefault && localHasCustom ? localMatch!.lyrics : t.lyrics,
+                  downloadedFile:
+                    matchedVer?.downloadedFile ||
+                    t.downloadedFile ||
+                    initialFileById.get(t.id),
+                  activeVersionId: matchedVer ? matchedVer.id : t.activeVersionId,
+                  youtubeUrl: matchedVer ? (matchedVer.youtubeUrl ?? t.youtubeUrl) : t.youtubeUrl,
+                  audioUrl: matchedVer ? (matchedVer.audioUrl ?? t.audioUrl) : t.audioUrl,
+                  bpm: matchedVer ? matchedVer.bpm : t.bpm,
+                  musicKey: matchedVer ? matchedVer.musicKey : t.musicKey,
+                  lyrics: matchedVer
+                    ? matchedVer.lyrics
+                    : cloudIsDefault && localHasCustom
+                      ? localMatch!.lyrics
+                      : t.lyrics,
                 };
               });
               setNotionTracks(normalized);
@@ -436,8 +461,8 @@ export default function SoundCloudPlaylistClient({
     ? `${playingAudio.source}:${playingAudio.src}`
     : "";
 
-  const buildNotionQueue = (): GlobalTrackItem[] =>
-    notionTracks
+  const buildNotionQueue = (tracksOverride?: NotionTrackItem[]): GlobalTrackItem[] =>
+    (tracksOverride ?? notionTracks)
       .map((t, idx) => {
         const file = getMatchedDownloadedFile(t);
         if (!file) return null;
@@ -895,29 +920,35 @@ export default function SoundCloudPlaylistClient({
     const targetVer = versions.find((v) => v.id === versionId);
     if (!targetVer) return;
 
-    setNotionTracks((prev) =>
-      prev.map((t) => {
-        if (t.id !== trackId) return t;
-        return {
-          ...t,
-          versions,
-          activeVersionId: targetVer.id,
-          downloadedFile: targetVer.downloadedFile,
-          youtubeUrl: targetVer.youtubeUrl ?? "",
-          audioUrl: targetVer.audioUrl ?? "",
-          lyrics: targetVer.lyrics,
-          bpm: targetVer.bpm,
-          musicKey: targetVer.musicKey,
-        };
-      })
-    );
+    try {
+      const prefRaw = localStorage.getItem("archy_preferred_versions_v1");
+      const pref = prefRaw ? (JSON.parse(prefRaw) as Record<string, string>) : {};
+      pref[trackId] = targetVer.id;
+      localStorage.setItem("archy_preferred_versions_v1", JSON.stringify(pref));
+    } catch {}
+
+    const nextTracks = notionTracks.map((t) => {
+      if (t.id !== trackId) return t;
+      return {
+        ...t,
+        versions,
+        activeVersionId: targetVer.id,
+        downloadedFile: targetVer.downloadedFile,
+        youtubeUrl: targetVer.youtubeUrl ?? "",
+        audioUrl: targetVer.audioUrl ?? "",
+        lyrics: targetVer.lyrics,
+        bpm: targetVer.bpm,
+        musicKey: targetVer.musicKey,
+      };
+    });
+    setNotionTracks(nextTracks);
 
     if (
       playingAudio?.source === "notion" &&
       playingAudio.index === trackIdx &&
       targetVer.downloadedFile
     ) {
-      const q = buildNotionQueue();
+      const q = buildNotionQueue(nextTracks);
       playTrack(
         {
           source: "notion",

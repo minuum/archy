@@ -116,6 +116,17 @@ export function GlobalPlayerProvider({
         const parsed = JSON.parse(saved) as Record<string, AbLoopSetting>;
         if (parsed && typeof parsed === "object") setAbLoops(parsed);
       }
+      const lastPlayerRaw = localStorage.getItem("archy_last_player_v1");
+      if (lastPlayerRaw) {
+        const last = JSON.parse(lastPlayerRaw) as {
+          track?: GlobalTrackItem;
+          queue?: GlobalTrackItem[];
+        };
+        if (last?.track?.src) {
+          setPlayingAudio(last.track);
+          if (Array.isArray(last.queue)) setQueue(last.queue);
+        }
+      }
     } catch {
       // ignore
     }
@@ -128,6 +139,19 @@ export function GlobalPlayerProvider({
       // ignore
     }
   }, [abLoops]);
+
+  useEffect(() => {
+    try {
+      if (playingAudio) {
+        localStorage.setItem(
+          "archy_last_player_v1",
+          JSON.stringify({ track: playingAudio, queue })
+        );
+      }
+    } catch {
+      // ignore
+    }
+  }, [playingAudio, queue]);
 
   const currentTrackKey = playingAudio
     ? `${playingAudio.source}:${playingAudio.src}`
