@@ -43,6 +43,7 @@ import {
   type NotionTrackItem,
   type TrackVersion,
 } from "@/lib/notionTracksData";
+import { analyzeAudioInBrowser } from "@/lib/browserAudioAnalyzer";
 import { CopyFieldButton } from "./CopyFieldButton";
 import {
   useGlobalPlayer,
@@ -618,25 +619,42 @@ export default function SoundCloudPlaylistClient({
     const file = fileOverride || getMatchedDownloadedFile(track);
     if (!file) return;
     setAnalyzingIds((prev) => ({ ...prev, [track.id]: true }));
-    setYtStatusMsg(`"${track.title}" 키 / BPM 분석 중...`);
+    setYtStatusMsg(`"${track.title}" 브라우저 WASM 키 / BPM 분석 중...`);
     try {
-      const res = await fetch("/api/original-ceremony/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ file, force }),
-      });
-      const data = await safeReadJson<{
-        ok?: boolean;
+      let data: {
         musicKey?: string;
         camelot?: string;
         altKey?: string;
         bpm?: number;
         confidence?: number;
-        error?: string;
-      }>(res);
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || "분석 실패");
+        engine?: string;
+      };
+
+      try {
+        const audioUrl = `/api/original-ceremony/youtube?file=${encodeURIComponent(file)}`;
+        data = await analyzeAudioInBrowser(audioUrl);
+      } catch {
+        // Fallback to server-side Essentia analyzer if browser Web Audio / WASM fails
+        const res = await fetch("/api/original-ceremony/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ file, force }),
+        });
+        const serverData = await safeReadJson<{
+          ok?: boolean;
+          musicKey?: string;
+          camelot?: string;
+          altKey?: string;
+          bpm?: number;
+          confidence?: number;
+          error?: string;
+        }>(res);
+        if (!res.ok || !serverData.ok) {
+          throw new Error(serverData.error || "분석 실패");
+        }
+        data = { ...serverData, engine: "server" };
       }
+
       const formattedKey =
         data.musicKey && data.camelot && data.camelot !== "-"
           ? `${data.musicKey} (${data.camelot})`
@@ -654,7 +672,7 @@ export default function SoundCloudPlaylistClient({
         )
       );
       setYtStatusMsg(
-        `"${track.title}" 분석 완료 → ${formattedKey}${data.altKey ? ` (Alt: ${data.altKey})` : ""} · ${data.bpm} BPM (신뢰도 ${data.confidence ?? 0}%)`
+        `"${track.title}" 분석 완료 → ${formattedKey}${data.altKey ? ` (Alt: ${data.altKey})` : ""} · ${data.bpm} BPM (신뢰도 ${data.confidence ?? 0}%${data.engine === "browser-wasm" ? " · Tunebat식 WASM" : ""})`
       );
     } catch (err) {
       setYtStatusMsg(
