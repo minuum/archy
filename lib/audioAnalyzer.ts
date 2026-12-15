@@ -61,33 +61,37 @@ export function hasFfmpegForAnalysis(): boolean {
 
 function decodePcm44100Mono(filePath: string): Float32Array {
   const sampleRate = 44100;
-  // Analyze up to 120s for high accuracy while keeping memory low on 512MB Render
-  const res = spawnSync(
-    FFMPEG_BIN,
-    [
-      "-v",
-      "error",
-      "-t",
-      "120",
-      "-i",
-      filePath,
-      "-ac",
-      "1",
-      "-ar",
-      String(sampleRate),
-      "-f",
-      "f32le",
-      "pipe:1",
-    ],
-    { maxBuffer: 64 * 1024 * 1024 }
-  );
-  if (res.status === 0 && res.stdout && res.stdout.length >= sampleRate * 4) {
-    const buf = res.stdout;
-    return new Float32Array(
-      buf.buffer,
-      buf.byteOffset,
-      Math.floor(buf.byteLength / 4)
+  // Skip quiet 15s intro to analyze the main beat/harmony (75s), falling back to 0s for short clips
+  for (const ss of ["15", "0"]) {
+    const res = spawnSync(
+      FFMPEG_BIN,
+      [
+        "-v",
+        "error",
+        "-ss",
+        ss,
+        "-t",
+        "75",
+        "-i",
+        filePath,
+        "-ac",
+        "1",
+        "-ar",
+        String(sampleRate),
+        "-f",
+        "f32le",
+        "pipe:1",
+      ],
+      { maxBuffer: 64 * 1024 * 1024 }
     );
+    if (res.status === 0 && res.stdout && res.stdout.length >= sampleRate * 4 * 4) {
+      const buf = res.stdout;
+      return new Float32Array(
+        buf.buffer,
+        buf.byteOffset,
+        Math.floor(buf.byteLength / 4)
+      );
+    }
   }
   throw new Error("오디오 PCM 디코딩에 실패했습니다.");
 }
@@ -114,9 +118,20 @@ export function analyzeAudioFile(filePath: string): AudioAnalysisResult {
   const vec = essentia.arrayToVector(samples);
 
   try {
-    // Run Essentia KeyExtractor across 4 complementary MIR profiles (temperley, bgate, edma, krumhansl)
-    const profiles = ["temperley", "bgate", "edma", "krumhansl"] as const;
-    const candidates = profiles.map((prof) => {
+    // Weighted consensus voting across 4 MIR profiles (prevents any single profile bias)
+    const profiles = [
+      { name: "temperley", weight: 1.15 },
+      { name: "krumhansl", weight: 1.1 },
+      { name: "bgate", weight: 0.95 },
+      { name: "edma", weight: 0.95 },
+    ] as const;
+
+    const votes = new Map<
+      string,
+      { key: string; scale: string; score: number; maxStrength: number }
+    >();
+
+    for (const prof of profiles) {
       const res = essentia.KeyExtractor(
         vec,
         true,
@@ -127,33 +142,38 @@ export function analyzeAudioFile(filePath: string): AudioAnalysisResult {
         60,
         25,
         0.2,
-        prof,
+        prof.name,
         44100,
         0.0001,
         440,
         "cosine",
         "hann"
       );
-      return {
-        key: String(res.key),
-        scale: String(res.scale),
-        strength: Number(res.strength || 0),
-      };
-    });
+      const k = String(res.key);
+      const s = formatScale(String(res.scale));
+      const st = Number(res.strength || 0);
+      const id = `${k} ${s}`;
+      const cur = votes.get(id) ?? { key: k, scale: s, score: 0, maxStrength: 0 };
+      cur.score += st * prof.weight;
+      cur.maxStrength = Math.max(cur.maxStrength, st);
+      votes.set(id, cur);
+    }
 
-    candidates.sort((a, b) => b.strength - a.strength);
-    const bestKeyObj = candidates[0];
-    const otherKeyObj =
-      candidates.find(
-        (c) => c.key !== bestKeyObj.key || c.scale !== bestKeyObj.scale
-      ) || candidates[1];
+    const ranked = Array.from(votes.values()).sort((a, b) => b.score - a.score);
+    const bestKeyObj = ranked[0];
+    const otherKeyObj = ranked[1] ?? ranked[0];
 
     const rawPair = `${bestKeyObj.key} ${bestKeyObj.scale.toLowerCase()}`;
-    const musicKey = `${bestKeyObj.key} ${formatScale(bestKeyObj.scale)}`;
-    const altKey = `${otherKeyObj.key} ${formatScale(otherKeyObj.scale)}`;
+    const musicKey = `${bestKeyObj.key} ${bestKeyObj.scale}`;
+    const altRawPair = `${otherKeyObj.key} ${otherKeyObj.scale.toLowerCase()}`;
+    const altCamelot = CAMELOT_MAP[altRawPair];
+    const altKey =
+      otherKeyObj !== bestKeyObj
+        ? `${otherKeyObj.key} ${otherKeyObj.scale}${altCamelot ? ` (${altCamelot})` : ""}`
+        : "-";
     const camelot = CAMELOT_MAP[rawPair] || "-";
     const confidence = Math.round(
-      Math.max(1, Math.min(99, bestKeyObj.strength * 100))
+      Math.max(1, Math.min(99, bestKeyObj.maxStrength * 100))
     );
 
     const bpmRes = essentia.PercivalBpmEstimator(

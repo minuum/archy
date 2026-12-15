@@ -628,6 +628,7 @@ export default function SoundCloudPlaylistClient({
         ok?: boolean;
         musicKey?: string;
         camelot?: string;
+        altKey?: string;
         bpm?: number;
         confidence?: number;
         error?: string;
@@ -645,13 +646,14 @@ export default function SoundCloudPlaylistClient({
             ? {
                 ...item,
                 musicKey: formattedKey,
+                altKey: data.altKey || item.altKey,
                 bpm: data.bpm || item.bpm,
               }
             : item
         )
       );
       setYtStatusMsg(
-        `"${track.title}" 분석 완료 → ${formattedKey} · ${data.bpm} BPM (신뢰도 ${data.confidence ?? 0}%)`
+        `"${track.title}" 분석 완료 → ${formattedKey}${data.altKey ? ` (Alt: ${data.altKey})` : ""} · ${data.bpm} BPM (신뢰도 ${data.confidence ?? 0}%)`
       );
     } catch (err) {
       setYtStatusMsg(
@@ -2064,6 +2066,21 @@ export default function SoundCloudPlaylistClient({
                                 className="w-full bg-transparent font-mono text-xs text-zinc-200 focus:outline-none"
                               />
                             </div>
+                            {track.altKey && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateNotionTrack(track.id, {
+                                    musicKey: track.altKey,
+                                    altKey: track.musicKey,
+                                  })
+                                }
+                                title="Alt Key와 교체"
+                                className="mt-1.5 inline-flex items-center gap-1 rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] font-mono text-zinc-400 transition hover:bg-zinc-800 hover:text-emerald-300"
+                              >
+                                Alt: {track.altKey} ⇄
+                              </button>
+                            )}
                           </div>
                         </div>
 
