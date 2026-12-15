@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { getFirebaseStorageBucket } from "@/lib/firebaseAdmin";
 
@@ -112,12 +113,23 @@ export async function POST(req: NextRequest) {
       const cleanUrl = cleanYoutubeUrl(rawUrl);
       const outTemplate = path.join(DOWNLOAD_DIR, `${baseName}.%(ext)s`);
 
+      let cookiesPath: string | null = null;
+      const rawCookies = process.env.YOUTUBE_COOKIES?.trim();
+      if (rawCookies) {
+        const decoded = rawCookies.includes("# Netscape") || rawCookies.includes(".youtube.com")
+          ? rawCookies
+          : Buffer.from(rawCookies, "base64").toString("utf8");
+        cookiesPath = path.join(os.tmpdir(), `archy_yt_cookies_${Date.now()}.txt`);
+        fs.writeFileSync(cookiesPath, decoded, "utf8");
+      }
+
       const args = [
         "--no-playlist",
         "--js-runtimes",
         "node",
         "--extractor-args",
         "youtube:player_client=android_vr,tv_embedded,web",
+        ...(cookiesPath ? ["--cookies", cookiesPath] : []),
         ...(FFMPEG_BIN.startsWith("/") ? ["--ffmpeg-location", FFMPEG_BIN] : []),
         "-f",
         "bestaudio/best",
@@ -151,6 +163,10 @@ export async function POST(req: NextRequest) {
           );
         }
         throw ytErr;
+      } finally {
+        if (cookiesPath && fs.existsSync(cookiesPath)) {
+          fs.unlinkSync(cookiesPath);
+        }
       }
     } else {
       // Direct audio URL (e.g. Notion S3 audio/file block or .mp3/.wav/.m4a link)
