@@ -612,7 +612,8 @@ export default function SoundCloudPlaylistClient({
 
   const handleAnalyzeNotionTrack = async (
     track: NotionTrackItem,
-    fileOverride?: string
+    fileOverride?: string,
+    force = false
   ) => {
     const file = fileOverride || getMatchedDownloadedFile(track);
     if (!file) return;
@@ -622,7 +623,7 @@ export default function SoundCloudPlaylistClient({
       const res = await fetch("/api/original-ceremony/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ file }),
+        body: JSON.stringify({ file, force }),
       });
       const data = await safeReadJson<{
         ok?: boolean;
@@ -776,10 +777,21 @@ export default function SoundCloudPlaylistClient({
   };
 
   const handleBatchAnalyzeAll = async () => {
-    for (const track of notionTracks) {
+    const targets = notionTracks.filter((track) => {
+      const file = getMatchedDownloadedFile(track);
+      if (!file) return false;
+      const hasKey = Boolean(track.musicKey && track.musicKey.trim() !== "-" && track.musicKey.trim() !== "");
+      const hasBpm = Boolean(track.bpm && track.bpm > 0);
+      return !(hasKey && hasBpm);
+    });
+    if (targets.length === 0) {
+      setYtStatusMsg("모든 곡의 키 / BPM이 이미 저장되어 있습니다. (재측정은 각 곡의 키/BPM 버튼을 눌러주세요)");
+      return;
+    }
+    for (const track of targets) {
       const file = getMatchedDownloadedFile(track);
       if (file) {
-        await handleAnalyzeNotionTrack(track, file);
+        await handleAnalyzeNotionTrack(track, file, false);
       }
     }
   };
@@ -1851,7 +1863,7 @@ export default function SoundCloudPlaylistClient({
                             <button
                               type="button"
                               disabled={!!analyzingIds[track.id]}
-                              onClick={() => handleAnalyzeNotionTrack(track, matchedFile)}
+                              onClick={() => handleAnalyzeNotionTrack(track, matchedFile, true)}
                               className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800 px-2 py-1.5 text-[11px] font-bold text-zinc-200 hover:border-[#1DB954] hover:text-[#1DB954] disabled:opacity-40"
                               title="오디오 키(Key) & BPM 측정"
                             >

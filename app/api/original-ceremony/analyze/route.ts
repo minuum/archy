@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { analyzeAudioFile, hasFfmpegForAnalysis } from "@/lib/audioAnalyzer";
+import {
+  analyzeAudioFile,
+  hasFfmpegForAnalysis,
+  type AudioAnalysisResult,
+} from "@/lib/audioAnalyzer";
 import { getFirebaseStorageBucket } from "@/lib/firebaseAdmin";
 import { ORIGINAL_CEREMONY_TRACKS } from "@/lib/originalCeremonyData";
 
@@ -11,9 +15,75 @@ const DOWNLOAD_DIR = path.resolve(
   "Original Ceremony/youtube_downloads"
 );
 const STORAGE_PREFIX = "original-ceremony/youtube/";
+const CACHE_OBJECT_PATH = "original-ceremony/state/analyze_cache.json";
+const LOCAL_CACHE_PATH = path.resolve(
+  process.cwd(),
+  "Original Ceremony/.archy_analyze_cache.json"
+);
+const CACHE_VERSION = "v2";
+
+type AnalyzeCacheMap = Record<string, AudioAnalysisResult>;
+
+async function readAnalyzeCache(): Promise<AnalyzeCacheMap> {
+  const bucket = getFirebaseStorageBucket();
+  if (bucket) {
+    try {
+      const [buf] = await bucket.file(CACHE_OBJECT_PATH).download();
+      return JSON.parse(buf.toString("utf8")) as AnalyzeCacheMap;
+    } catch {
+      return {};
+    }
+  }
+  if (fs.existsSync(LOCAL_CACHE_PATH)) {
+    try {
+      return JSON.parse(
+        fs.readFileSync(LOCAL_CACHE_PATH, "utf8")
+      ) as AnalyzeCacheMap;
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+async function writeAnalyzeCache(cache: AnalyzeCacheMap): Promise<void> {
+  const payload = JSON.stringify(cache);
+  const bucket = getFirebaseStorageBucket();
+  if (bucket) {
+    await bucket.file(CACHE_OBJECT_PATH).save(payload, {
+      contentType: "application/json; charset=utf-8",
+      metadata: { cacheControl: "no-store" },
+    });
+    return;
+  }
+  fs.mkdirSync(path.dirname(LOCAL_CACHE_PATH), { recursive: true });
+  fs.writeFileSync(LOCAL_CACHE_PATH, payload, "utf8");
+}
 
 export async function POST(req: NextRequest) {
   try {
+    const body = (await req.json()) as {
+      file?: string;
+      slug?: string;
+      force?: boolean;
+    };
+    const cacheKey = body.slug
+      ? `${CACHE_VERSION}:slug:${body.slug}`
+      : body.file
+        ? `${CACHE_VERSION}:file:${path.basename(body.file)}`
+        : null;
+
+    if (cacheKey && !body.force) {
+      const cache = await readAnalyzeCache();
+      if (cache[cacheKey]) {
+        return NextResponse.json({
+          ok: true,
+          cached: true,
+          ...cache[cacheKey],
+        });
+      }
+    }
+
     if (!hasFfmpegForAnalysis()) {
       return NextResponse.json(
         { error: "서버에 ffmpeg가 없어 키/BPM 분석을 실행할 수 없습니다." },
@@ -21,7 +91,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = (await req.json()) as { file?: string; slug?: string };
     let targetPath: string | null = null;
     let tempToDelete: string | null = null;
 
@@ -63,7 +132,16 @@ export async function POST(req: NextRequest) {
 
     try {
       const result = analyzeAudioFile(targetPath);
-      return NextResponse.json({ ok: true, ...result });
+      if (cacheKey) {
+        try {
+          const cache = await readAnalyzeCache();
+          cache[cacheKey] = result;
+          await writeAnalyzeCache(cache);
+        } catch {
+          // ignore cache write failure
+        }
+      }
+      return NextResponse.json({ ok: true, cached: false, ...result });
     } finally {
       if (tempToDelete && fs.existsSync(tempToDelete)) {
         fs.unlinkSync(tempToDelete);
